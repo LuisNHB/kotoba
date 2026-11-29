@@ -158,6 +158,60 @@ function fakeProvider(t: TestContext, reply?: FetchReply) {
   return calls;
 }
 
+test("the new API-key providers list model choices and grade through their SDK transports", async (t) => {
+  const gemini = "gemini-3.5-flash";
+  const deepseek = "deepseek-flash";
+  const grok = "grok-4.7";
+  const router = "mistralai/mistral-small";
+  const calls = fakeProvider(t, async ({ url, headers, body }) => {
+    const value = body.includes("Verify this connection.") ? { ready: true } : good;
+    const text = JSON.stringify(value);
+    if (url.startsWith("https://generativelanguage.googleapis.com/v1beta/models")) {
+      assert.equal(headers.get("x-goog-api-key"), testApi);
+      assert.equal(headers.get("authorization"), null);
+      if (url.endsWith(":generateContent")) {
+        assert.equal(JSON.parse(body).generationConfig.responseMimeType, "application/json");
+        return json({ candidates: [{ content: { role: "model", parts: [{ text }] }, finishReason: "STOP" }] });
+      }
+      return url.includes("pageToken=next")
+        ? json({ models: [{ name: "models/" + gemini, supportedGenerationMethods: ["generateContent"] }] })
+        : json({
+          models: [{ name: "models/gemini-embedding", supportedGenerationMethods: ["embedContent"] }],
+          nextPageToken: "next",
+        });
+    }
+    assert.equal(headers.get("authorization"), "Bearer " + testApi);
+    if (url === "https://api.deepseek.com/models") return json({ data: [{ id: deepseek }] });
+    if (url === "https://api.x.ai/v1/language-models") return json({ models: [{ id: grok }] });
+    if (url === "https://openrouter.ai/api/v1/models/user") {
+      return json({ data: [{
+        id: router, name: "Mistral Small", supported_parameters: ["structured_outputs"],
+        architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+      }] });
+    }
+    const params = JSON.parse(body);
+    if (url === "https://api.x.ai/v1/responses") {
+      assert.equal(params.store, false);
+      assert.equal(params.text.format.type, "json_schema");
+      return json({ ...await openAIOutput(text).json(), model: grok, object: "response" });
+    }
+    if (url === "https://api.deepseek.com/chat/completions" || url === "https://openrouter.ai/api/v1/chat/completions") {
+      assert.equal(params.response_format.type, params.model === deepseek ? "json_object" : "json_schema");
+      return json({
+        id: "chat_fixture", object: "chat.completion", created: 1700000000, model: params.model,
+        choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 10, completion_tokens: 6, total_tokens: 16 },
+      });
+    }
+  });
+  for (const [kind, model] of [["google", gemini], ["deepseek", deepseek], ["xai", grok], ["openrouter", router]] as const) {
+    const connection = await api.addKey("one", { kind, name: kind, key: testApi });
+    assert.deepEqual(connection.models, [model]);
+    assert.deepEqual(await api.requestExternal("one", { ...grade, connectionId: connection.id }), { value: good });
+  }
+  assert.equal(calls.length, 13);
+});
+
 test("both key adapters enumerate actual catalogs, verify inference, encrypt at rest and scope every read/write/call", async (t) => {
   const calls = fakeProvider(t);
   const a = await api.addKey("one", {

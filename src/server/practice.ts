@@ -162,8 +162,8 @@ function finish(uid: string, id: string, result: Result) {
       if (row.result) return JSON.parse(row.result) as Result;
       currentCard(uid, row.deck_id, attemptCursor(row));
       sqlite
-        .prepare("UPDATE attempts SET correct=?,result=? WHERE id=? AND user_id=?")
-        .run(result.grade.verdict === "correct" ? 1 : 0, JSON.stringify(result), id, uid);
+        .prepare("UPDATE attempts SET mode=?,correct=?,result=? WHERE id=? AND user_id=?")
+        .run(result.mode, result.grade.verdict === "correct" ? 1 : 0, JSON.stringify(result), id, uid);
       return result;
     })
     .immediate();
@@ -180,7 +180,7 @@ function localDay(timeZone: string) {
     throw new AppError("Choose a valid time zone on this device.");
   }
 }
-type Submission = { deckId: string; cursor: Cursor; id: string; answer: string; timeZone: string };
+type Submission = { deckId: string; cursor: Cursor; id: string; answer: string; timeZone: string; skipLocal?: boolean };
 type Grader = (
   uid: string,
   job: {
@@ -230,7 +230,8 @@ export async function submitAnswer(
         );
         if (prev.result) return { saved: JSON.parse(prev.result) as Result };
       }
-      const { card, mode, answers } = currentCard(uid, deckId, cursor);
+      const { card, mode: accountMode, answers } = currentCard(uid, deckId, cursor);
+      const mode = accountMode === "local" && submission.skipLocal ? "none" : accountMode;
       if (!prev) {
         sqlite
           .prepare("DELETE FROM attempts WHERE user_id=? AND correct IS NULL AND created_at<?")
@@ -310,7 +311,8 @@ export async function submitAnswer(
 export function finishLocal(uid: string, id: string, value: unknown) {
   const storageId = uid + ":" + id;
   const row = stored(uid, storageId);
-  insist(row && row.mode === "local", "Local grading request not found.", 404);
+  insist(row, "Local grading request not found.", 404);
   if (row.result) return JSON.parse(row.result) as Result;
+  insist(row.mode === "local", "Local grading request not found.", 404);
   return finish(uid, storageId, { kind: "result", mode: "local", grade: validateGrade(value, row.original) });
 }

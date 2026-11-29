@@ -1,4 +1,14 @@
-export type ProviderKind = "openai" | "anthropic" | "chatgpt";
+export const apiKeyProviders = ["openai", "anthropic", "google", "deepseek", "xai", "openrouter"] as const;
+export type ApiKeyProvider = typeof apiKeyProviders[number];
+export type ProviderKind = ApiKeyProvider | "chatgpt";
+export const providerNames: Record<ApiKeyProvider, string> = {
+  openai: "OpenAI",
+  anthropic: "Claude (Anthropic)",
+  google: "Gemini (Google)",
+  deepseek: "DeepSeek",
+  xai: "Grok (xAI)",
+  openrouter: "OpenRouter",
+};
 export type ConnectionStatus = "ready" | "reconnect" | "disconnected";
 
 export type ModelChoice = {

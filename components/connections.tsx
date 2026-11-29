@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { ArrowUp, ArrowDown, KeyRound, RefreshCw, Unplug, Trash2 } from "lucide-react";
-import type { PublicConnection } from "@/src/providers/types";
+import { apiKeyProviders, providerNames, type PublicConnection } from "@/src/providers/types";
 import { act, errorText } from "@/src/shared/client";
 import { Decision, InlineError, notify } from "./ui/feedback";
 type Props = {
@@ -57,11 +57,7 @@ export function Connections({ connections, setConnections, plan, onChange }: Pro
             <div>
               <strong>{c.name}</strong>
               <p>
-                {c.kind === "chatgpt"
-                  ? "ChatGPT plan"
-                  : c.kind === "anthropic"
-                    ? "Claude API key"
-                    : "OpenAI API key"}{" "}
+                {c.kind === "chatgpt" ? "ChatGPT plan" : providerNames[c.kind] + " API key"}{" "}
                 · {c.status} {c.maskedSecret}
               </p>
             </div>
@@ -185,8 +181,7 @@ export function Connections({ connections, setConnections, plan, onChange }: Pro
       ))}
       <h3>Add an API key</h3>
       <p className="help">
-        Saving a key or changing a model runs a small inference check that can use provider credit. Claude
-        keys use Console billing, including eligible credits claimed there.
+        Saving a key or changing a model runs a small inference check that can use provider credit.
       </p>
       <form
         onSubmit={async (e) => {
@@ -204,8 +199,7 @@ export function Connections({ connections, setConnections, plan, onChange }: Pro
           <label>
             Provider
             <select name="kind">
-              <option value="openai">OpenAI</option>
-              <option value="anthropic">Anthropic</option>
+              {apiKeyProviders.map((kind) => <option key={kind} value={kind}>{providerNames[kind]}</option>)}
             </select>
           </label>
         </div>
@@ -230,11 +224,6 @@ export function Connections({ connections, setConnections, plan, onChange }: Pro
           Manage ChatGPT usage
         </a>
       )}
-      <h3>Claude subscription</h3>
-      <p className="help">
-        Anthropic reserves Claude.ai subscription sign-in for its own apps. Use a Claude Console API key
-        above.
-      </p>
       <InlineError>{error}</InlineError>
       <Decision
         open={!!confirm}

@@ -1,5 +1,8 @@
 import { createAnthropic } from "@ai-sdk/anthropic";
+import { createDeepSeek } from "@ai-sdk/deepseek";
+import { createGoogle } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
+import { createXai } from "@ai-sdk/xai";
 import { generateText, jsonSchema, Output, type SystemModelMessage } from "ai";
 import { EventSourceParserStream } from "eventsource-parser/stream";
 import { z } from "zod";
@@ -15,6 +18,19 @@ import {
 
 const openAI = "https://api.openai.com/v1";
 const claude = "https://api.anthropic.com/v1";
+const gemini = "https://generativelanguage.googleapis.com/v1beta";
+const deepseek = "https://api.deepseek.com";
+const grok = "https://api.x.ai/v1";
+const openRouter = "https://openrouter.ai/api/v1";
+const catalogURLs: Record<ProviderKind, string> = {
+  openai: openAI + "/models",
+  chatgpt: openAI + "/models",
+  anthropic: claude + "/models?limit=1000",
+  google: gemini + "/models?pageSize=100",
+  deepseek: deepseek + "/models",
+  xai: grok + "/language-models",
+  openrouter: openRouter + "/models/user",
+};
 const id = z.string().min(1).max(256);
 const label = z.string().max(200).optional();
 const modelList = z.object({
@@ -31,6 +47,23 @@ const modelList = z.object({
 const planList = z.object({
   models: z.array(z.object({ slug: id, display_name: label, visibility: z.string() })),
 });
+const geminiList = z.object({
+  models: z.array(z.object({
+    name: id,
+    displayName: label,
+    supportedGenerationMethods: z.array(z.string()).default([]),
+  })),
+  nextPageToken: z.string().optional(),
+});
+const grokList = z.object({ models: z.array(z.object({ id })) });
+const routedModelList = z.object({
+  data: z.array(z.object({
+    id,
+    name: label,
+    architecture: z.object({ input_modalities: z.array(z.string()), output_modalities: z.array(z.string()) }),
+    supported_parameters: z.array(z.string()).default([]),
+  })),
+});
 
 function openAITextModel(id: string) {
   return /^(gpt-|chatgpt-|o[1-9](?:-|$)|ft:)/.test(id) &&
@@ -43,7 +76,8 @@ export function selectModel(choices: ModelChoice[], selected?: string) {
     throw new ProviderError("This credential has no available text models.", "unavailable");
   }
   if (!selected) {
-    return choices.find((m) => /^(gpt-[\d.]+-(luna|mini)|claude-haiku-[\d-]+)$/.test(m.id)) ?? choices[0];
+    return choices.find((m) => /^(gpt-[\d.]+-(luna|mini)|claude-haiku-[\d-]+|gemini-[\d.]+-flash|deepseek-(flash|chat)|grok-.*fast-non-reasoning)$/.test(m.id)) ??
+      choices[0];
   }
   const match = choices.find((m) => m.id === selected);
   if (!match) {
@@ -57,9 +91,11 @@ export async function enumerateModels(
   credential: string,
   signal: AbortSignal,
 ): Promise<ModelChoice[]> {
-  let url = kind === "anthropic" ? claude + "/models?limit=1000" : openAI + "/models";
+  let url = catalogURLs[kind];
   const headers: Record<string, string> = kind === "anthropic"
     ? { "x-api-key": credential, "anthropic-version": "2023-06-01" }
+    : kind === "google"
+    ? { "x-goog-api-key": credential }
     : { Authorization: "Bearer " + credential };
   const choices: ModelChoice[] = [];
   try {
@@ -70,6 +106,31 @@ export async function enumerateModels(
       if (kind === "chatgpt") {
         return planList.parse(value).models.filter((m) => m.visibility === "list")
           .map((m) => ({ id: m.slug, label: m.display_name || m.slug, format: "native" }));
+      }
+      if (kind === "google") {
+        const list = geminiList.parse(value);
+        for (const model of list.models) {
+          const id = model.name.replace(/^models\//, "");
+          if (!model.supportedGenerationMethods.includes("generateContent") ||
+              /(?:^|[-_])(?:image|tts|audio|live|robotics|computer-use)(?:[-_]|$)/i.test(id)) continue;
+          choices.push({ id, label: model.displayName || id, format: "native" });
+        }
+        if (!list.nextPageToken) break;
+        url = catalogURLs.google + "&pageToken=" + encodeURIComponent(list.nextPageToken);
+        continue;
+      }
+      if (kind === "xai") {
+        return grokList.parse(value).models.map(({ id }) => ({ id, label: id, format: "native" }));
+      }
+      if (kind === "openrouter") {
+        return routedModelList.parse(value).data
+          .filter((m) => m.architecture.input_modalities.includes("text") && m.architecture.output_modalities.includes("text"))
+          .map((m) => ({
+            id: m.id,
+            label: m.name || m.id,
+            format: m.supported_parameters.includes("structured_outputs") ? "native" as const : "text" as const,
+          }))
+          .sort((a, b) => Number(b.format === "native") - Number(a.format === "native"));
       }
       const list = modelList.parse(value);
       for (const model of list.data) {
@@ -108,7 +169,7 @@ type Attempt = {
 
 function formatRejected(status: unknown, message: unknown) {
   return status === 400 && typeof message === "string" &&
-    /text\.format|response_format|json_schema|structured.output|output_format|format.type/i.test(message);
+    /text\.format|response.?format|json.?schema|structured.?output|output.?format|format.type/i.test(message);
 }
 
 function streamError(response: { error?: { code?: string } } | undefined) {
@@ -204,26 +265,37 @@ async function infer(a: Attempt): Promise<unknown> {
   const cacheKey = digest(JSON.stringify([a.owner, a.kind, a.model.id, a.request.task, prefix, schema]));
   if (a.kind === "chatgpt") return planOutput(a, prefix, schema, cacheKey);
   const anthropic = a.kind === "anthropic";
-  const explicit = !anthropic && modernCache(a.model.id);
+  const explicit = a.kind === "openai" && modernCache(a.model.id);
   const instruction: SystemModelMessage = {
     role: "system",
     content: prefix,
     ...(anthropic && { providerOptions: { anthropic: { cacheControl: { type: "ephemeral" } } } }),
     ...(explicit && { providerOptions: { openai: { promptCacheBreakpoint: { mode: "explicit" } } } }),
   };
-  const client = !anthropic ? createOpenAI({ apiKey: a.credential }) : undefined;
+  const credentials = { apiKey: a.credential };
   const legacyChat = /^(gpt-3\.5-|gpt-4(?:-|$))/.test(a.model.id);
-  const model = client
-    ? (legacyChat ? client.chat(a.model.id) : client.responses(a.model.id))
-    : createAnthropic({ apiKey: a.credential })(a.model.id);
+  const openAIClient = a.kind === "openai" ? createOpenAI(credentials) : undefined;
+  const model = openAIClient
+    ? (legacyChat ? openAIClient.chat(a.model.id) : openAIClient.responses(a.model.id))
+    : a.kind === "google" ? createGoogle(credentials)(a.model.id)
+    : a.kind === "deepseek" ? createDeepSeek(credentials).chat(a.model.id)
+    : a.kind === "xai" ? createXai(credentials).responses(a.model.id)
+    : a.kind === "openrouter" ? createOpenAI({ ...credentials, baseURL: openRouter }).chat(a.model.id)
+    : createAnthropic(credentials)(a.model.id);
   const providerOptions: NonNullable<Parameters<typeof generateText>[0]["providerOptions"]> = {};
   if (anthropic) {
     providerOptions.anthropic = { structuredOutputMode: a.model.format === "tool" ? "jsonTool" : "auto" };
-  } else {providerOptions.openai = {
+  } else if (a.kind === "openai") {
+    providerOptions.openai = {
       store: false,
       ...(!legacyChat && { promptCacheKey: cacheKey }),
       ...(explicit && { promptCacheOptions: { mode: "explicit" } }),
-    };}
+    };
+  } else if (a.kind === "xai") {
+    providerOptions.xai = { store: false };
+  } else if (a.kind === "deepseek" && /^deepseek-(v4-|flash)/.test(a.model.id)) {
+    providerOptions.deepseek = { thinking: { type: "disabled" } };
+  }
   const options = {
     model,
     instructions: instruction,

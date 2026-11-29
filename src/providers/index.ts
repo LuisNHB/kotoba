@@ -13,6 +13,8 @@ import {
 } from "./store";
 import { enumerateModels, selectModel, validatedInference, verifyInference } from "./transport";
 import {
+  apiKeyProviders,
+  type ApiKeyProvider,
   type Credential,
   type ExternalRequest,
   type ModelChoice,
@@ -44,10 +46,10 @@ async function verifiedModels(owner: string, kind: ProviderKind, key: string, mo
 
 export async function addKey(
   userId: string,
-  options: { kind: "openai" | "anthropic"; name: string; key: string; model?: string },
+  options: { kind: ApiKeyProvider; name: string; key: string; model?: string },
 ) {
-  if (options.kind !== "openai" && options.kind !== "anthropic") {
-    throw new ProviderError("Choose OpenAI or Anthropic.");
+  if (!apiKeyProviders.includes(options.kind)) {
+    throw new ProviderError("Choose a supported API provider.");
   }
   const name = connectionName(options.name);
   const key = newKey(options.key);

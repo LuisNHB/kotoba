@@ -4,10 +4,10 @@ import { gradingSchema } from "../content/schemas";
 import { cachedModelFor, cancelInstall, deleteFiles, removalKey } from "./device";
 import { GradingSlot, InvalidLocalOutput, loadOptions, type LocalRequest, type PrefixTrace } from "./engine";
 import { applyRegisterRule } from "./register";
-import { silentLogger, wasmURL } from "./model";
+import { compatWasmURL, LocalUnavailableError, silentLogger, wasmURL } from "./model";
 
-export { getLocalStatus, ignoreMissingLocal, installLocal } from "./device";
-export { localModel } from "./model";
+export { getLocalStatus, ignoreMissingLocal, installLocal, localGradingProblem, removalKey } from "./device";
+export { localModel, localModelChange, LocalUnavailableError } from "./model";
 export type { LocalProgress, LocalStatus } from "./model";
 export type { LocalRequest, PrefixTrace } from "./engine";
 
@@ -25,20 +25,30 @@ class LocalSession {
     this.abort.signal.throwIfAborted();
     const { Wllama } = await import("@wllama/wllama");
     this.abort.signal.throwIfAborted();
-    const engine = new Wllama({ default: wasmURL }, { allowOffline: true, suppressNativeLog: true, logger: silentLogger });
-    this.engine = engine;
-    engine.setCompat(null);
     const start = performance.now();
-    try {
-      // The cache-only API accepts opened device files; it has no download fallback.
-      await engine.loadModel(model, { ...loadOptions });
+    const firefox = /Firefox\//.test(navigator.userAgent);
+    for (const cpuOnly of [false, true]) {
       this.abort.signal.throwIfAborted();
-      this.loadMs = performance.now() - start;
-      return new GradingSlot(engine);
-    } catch {
-      await engine.exit().catch(() => undefined);
-      throw new Error("Could not start the local model. Close other GPU workloads or choose another AI mode.");
+      const engine = new Wllama({ default: wasmURL }, { allowOffline: true, suppressNativeLog: true, logger: silentLogger });
+      this.engine = engine;
+      engine.setCompat({ wasm: compatWasmURL });
+      try {
+        // Let the inference worker initialize its own adapter. The same verified files also work on CPU.
+        await engine.loadModel(model, {
+          ...loadOptions,
+          ...(firefox || cpuOnly ? { n_batch: 64, n_ubatch: 32 } : {}),
+          ...(cpuOnly ? { n_gpu_layers: 0 } : {}),
+        });
+        this.abort.signal.throwIfAborted();
+        this.loadMs = performance.now() - start;
+        return new GradingSlot(engine);
+      } catch {
+        await engine.exit().catch(() => undefined);
+        this.engine = undefined;
+      }
     }
+    this.abort.signal.throwIfAborted();
+    throw new LocalUnavailableError("The local model could not start on this device.");
   }
 
   execute(request: LocalRequest, prepare = false) {
@@ -48,7 +58,7 @@ class LocalSession {
       this.slot ??= this.load().catch((error: unknown) => { this.slot = undefined; throw error; });
       const slot = await this.slot;
       this.abort.signal.throwIfAborted();
-      const signals = [this.abort.signal, AbortSignal.timeout(180_000)];
+      const signals = [this.abort.signal, AbortSignal.timeout(request.task === "generate" ? 480_000 : 180_000)];
       if (request.signal) signals.push(request.signal);
       const signal = AbortSignal.any(signals);
       const result = await slot.complete(request, signal, prepare);

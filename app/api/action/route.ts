@@ -17,6 +17,7 @@ import { deckDifficulties, validateGeneratedDeck } from "@/src/content";
 import { generateBatch, batchSize } from "@/src/shared/generation";
 import { sqlite } from "@/src/server/db";
 import * as provider from "@/src/providers";
+import { apiKeyProviders } from "@/src/providers/types";
 
 export const runtime = "nodejs";
 const key = z.string().min(1).max(160),
@@ -109,6 +110,7 @@ async function dispatch(request: Request) {
             id: z.uuid(),
             answer: z.string().max(2000),
             timeZone: z.string().max(100),
+            skipLocal: z.boolean().optional(),
           })
           .parse(data),
         (owner, job) =>
@@ -120,7 +122,7 @@ async function dispatch(request: Request) {
     case "provider.add": {
       const args = z
         .object({
-          kind: z.enum(["openai", "anthropic"]),
+          kind: z.enum(apiKeyProviders),
           name,
           key: z.string().trim().min(1).max(2000),
           model: key.optional(),

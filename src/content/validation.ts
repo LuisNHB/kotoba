@@ -133,6 +133,21 @@ export function validateGrade(value: unknown, original: string): Grade {
 // 覚ます (or its past 覚ました) shares the bare ます suffix, so that suffix alone is insufficient.
 const explicitPoliteEnding = /(?:です|でした|でしょう|ません(?:でした)?|(?:し|てい|でい|ござい|[\p{Script=Han}][いきぎちにびみり])ま(?:す|した))(?:よね|[かよね])?[。.!?！？]*$/u;
 
+export function correctGeneratedRegisters(value: unknown): Deck {
+  const deck = validateDeck(value);
+  return {
+    ...deck,
+    cards: deck.cards.map((card) => ({
+      ...card,
+      answers: card.answers.map((answer) =>
+        answer.register !== "polite" && explicitPoliteEnding.test(answer.text.trim())
+          ? { ...answer, register: "polite" }
+          : answer
+      ),
+    })),
+  };
+}
+
 export function validateGeneratedDeck(value: unknown, requested: { difficulty: Difficulty; count: number }): Deck {
   const deck = validateDeck(value);
   if (deck.difficulty !== requested.difficulty) throw new ContentError("/difficulty", `Expected ${requested.difficulty}.`);

@@ -34,13 +34,16 @@ const compiled = await build({
   `, resolveDir: process.cwd() },
   bundle: true, platform: "browser", format: "esm", write: false, logLevel: "silent",
 });
-const wasm = await readFile("node_modules/@wllama/wllama/esm/wasm/wllama.wasm");
+const runtimes = new Map([
+  ["/local-runtime/wllama-4.0.0.wasm", await readFile("node_modules/@wllama/wllama/esm/wasm/wllama.wasm")],
+  ["/local-runtime/wllama-4.0.0-compat.wasm", await readFile("node_modules/@wllama/wllama-compat/wasm/wllama.wasm")],
+]);
 const pageHTML = '<!doctype html><html lang="en"><title>kotoba hardware check</title><main>Evaluating the local model on published exercises.</main><script type="module" src="/__kotoba_diagnostic/app.js"></script></html>';
 const server = createServer((req, res) => {
   if (req.url === "/__kotoba_diagnostic/app.js") {
     res.setHeader("Content-Type", "text/javascript"); res.end(compiled.outputFiles[0].contents);
-  } else if (req.url === "/local-runtime/wllama-4.0.0.wasm") {
-    res.setHeader("Content-Type", "application/wasm"); res.end(wasm);
+  } else if (runtimes.has(req.url)) {
+    res.setHeader("Content-Type", "application/wasm"); res.end(runtimes.get(req.url));
   } else {
     res.setHeader("Content-Type", "text/html");
     res.end(pageHTML);

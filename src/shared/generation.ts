@@ -1,5 +1,6 @@
 import {
   ContentError,
+  correctGeneratedRegisters,
   deckSchema,
   generationInstructions,
   generationReviewSchema,
@@ -39,7 +40,7 @@ export async function generateBatch(spec: BatchSpec, model: GenerateModel): Prom
         repair,
       };
       const validate = (value: unknown) => {
-        const candidate = validateGeneratedDeck(value, spec);
+        const candidate = validateGeneratedDeck(correctGeneratedRegisters(value), spec);
         candidate.cards.forEach((c, i) => {
           if (earlier.has(englishKey(c.english)))
             throw new ContentError(

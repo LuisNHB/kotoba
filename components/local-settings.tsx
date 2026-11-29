@@ -80,8 +80,8 @@ export function LocalSettings({ owner, selectMode }: { owner: string; selectMode
       </div>
       <h3>Qwen3 4B Instruct</h3>
       <p>
-        The 2.89 GB model grades on this device with WebGPU. Your practice history is saved to your kotoba
-        account. You can also use an external connection or No AI.
+        The 2.89 GB model runs in this browser. It uses WebGPU when available and can fall back to the CPU.
+        Your practice history is saved to your Kotoba account.
       </p>
       <p className="device-state" role="status">
         {!status

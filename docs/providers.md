@@ -2,13 +2,13 @@
 
 External grading sends the current English, its Japanese references, the submitted Japanese and the grading instructions to the selected connection. Deck generation sends its topic, level, requested size and the content being checked. A reference match is graded on the server before any provider call. Learners can practise with No AI without setting an encryption key or connecting a provider.
 
-## OpenAI and Anthropic API keys
+## API-key providers
 
 Set `KOTOBA_ENCRYPTION_KEY` to a base64-encoded 32-byte key in the Node host environment. Generate it once with `openssl rand -base64 32`. Back it up separately from SQLite and retain it across restarts. A learner adds a named key in Settings. Saving a credential, changing its model or refreshing its catalog lists accessible models and sends a small synthetic inference request. That verification can consume provider usage. After success, the server stores the credential using AES-256-GCM with a random nonce and owner- and connection-specific associated data. Settings return a fixed mask.
 
 An OpenAI API key charges its API project. A Claude Console key charges its Console organization. Eligible Claude subscribers can claim credits into that organization in Claude billing settings. Anthropic reserves direct Claude.ai subscription login for its native applications. Claude Platform linked billing is a separate organization-to-organization product and is outside kotoba's consumer connection options. [Anthropic authentication rules](https://code.claude.com/docs/en/legal-and-compliance) · [Subscriber API credits](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers) · [Organization linked billing](https://platform.claude.com/docs/en/manage-claude/oauth-apps/linked-billing)
 
-OpenAI lists API models with a project key. The ChatGPT plan list has a separate catalog format with visible model slugs. Anthropic returns its account catalog and model capabilities. kotoba checks the selected model by exercising its structured response or plain JSON path. Each grading result and generated batch then goes through local application validation. [OpenAI models](https://developers.openai.com/api/reference/resources/models/methods/list) · [Claude models](https://platform.claude.com/docs/en/api/models/list) · [AI SDK structured output](https://ai-sdk.dev/docs/ai-sdk-core/generating-structured-data)
+API keys for OpenAI, Claude, Gemini, DeepSeek, Grok and OpenRouter work for grading and deck generation. Kotoba loads the provider's model catalog, uses the Vercel AI SDK to verify the selected model, and validates each grading result and generated batch. [AI SDK structured output](https://ai-sdk.dev/docs/ai-sdk-core/generating-structured-data)
 
 ## ChatGPT plans on a hosted site
 

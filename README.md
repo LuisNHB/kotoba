@@ -1,6 +1,6 @@
 # kotoba
 
-kotoba is a private English-to-Japanese practice site. Each invitation creates one account with an independent, editable copy of the ten-sentence **Everyday Japanese · N5** deck. No AI mode works without credentials. The app also supports server-side provider connections and optional on-device WebGPU grading and deck generation.
+kotoba is a private English-to-Japanese practice site. Each invitation creates one account with an independent, editable copy of the ten-sentence **Everyday Japanese · N5** deck. No AI mode works without credentials. The app also supports server-side provider connections and optional on-device grading and deck generation.
 
 ## Start locally
 
@@ -22,7 +22,7 @@ In a second terminal, run `npm run invite`. Open the invitation it prints, creat
 3. Start with `npm start` behind a TLS reverse proxy. Bind the Node listener to an internal interface where appropriate, for example `npm start -- --hostname 127.0.0.1`. Disable request body and query-string logging at the proxy. If the proxy overwrites `X-Real-IP` on every request, set `KOTOBA_TRUST_PROXY=true` to apply per-IP login throttling alongside the username limit.
 4. Back up SQLite with its online backup API or `sqlite3 /data/kotoba.sqlite '.backup /secure/backup.sqlite'`. If using external AI, generate the server-only `KOTOBA_ENCRYPTION_KEY` with `openssl rand -base64 32`. Keep the key in the host’s secret storage and back it up separately. Restarting with the same key preserves access to saved provider credentials.
 
-For OpenAI and Anthropic API keys, and the OpenAI registration required for hosted ChatGPT plan inference, see [Provider setup](docs/providers.md). The 2.89 GB local download requires consent per learner and browser. See [Local model and WebGPU verification](docs/local-model.md) for model requirements and the tested language cases.
+For OpenAI, Claude, Gemini, DeepSeek, Grok and OpenRouter API keys, and OpenAI's registration for hosted ChatGPT plan inference, see [Provider setup](docs/providers.md). The 2.89 GB local download requires consent per learner and browser. See [Local inference](docs/local-model.md) for model requirements and the tested language cases.
 
 ## Decks and checks
 

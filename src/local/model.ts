@@ -9,11 +9,14 @@ export const localModel = {
 
 export const modelURL = `https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/${localModel.revision}/${localModel.file}`;
 export const wasmURL = `/local-runtime/${localModel.runtime}.wasm`;
+export const compatWasmURL = `/local-runtime/${localModel.runtime}-compat.wasm`;
 
 const quiet = () => {};
 export const silentLogger = { log: quiet, debug: quiet, warn: quiet, error: quiet };
 
 export type LocalProgress = { phase: "download" | "verify"; loaded: number; total: number };
+export const localModelChange = "kotoba-local-model-change";
+export class LocalUnavailableError extends Error { override name = "LocalUnavailableError"; }
 export type LocalStatus = {
   name: string;
   bytes: number;

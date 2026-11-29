@@ -146,6 +146,25 @@ test("a failed grader has no verdict and retrying an unlisted answer can earn fu
   assert.equal(summary().firstCorrect, 1);
   assert.equal((await practice.submitAnswer("learner", input, noModel)).kind, "result");
 });
+test("a browser can finish a pending local turn with No AI while the account stays on Local AI", async () => {
+  const uid = "learner";
+  accounts.changePreferences(uid, { mode: "local" });
+  const view = practice.openPractice(uid, id);
+  const answer = submission(view, "わかりません。");
+  assert.equal((await practice.submitAnswer(uid, answer, noModel)).kind, "local");
+
+  const fallback = await practice.submitAnswer(uid, { ...answer, skipLocal: true }, noModel);
+  assert.deepEqual(fallback, {
+    kind: "result", mode: "none", grade: { verdict: "retry", feedback: [] },
+    references: starterDeck.cards[0].answers,
+  });
+  assert.deepEqual(practice.finishLocal(uid, answer.id, correct), fallback);
+  assert.equal(accounts.settings(uid).mode, "local");
+  const next = practice.openPractice(uid, id);
+  assert.equal(next.mode, "local");
+  assert.equal(next.card?.cursor.seq, 1);
+  assert.equal((await practice.submitAnswer(uid, submission(next, "水を飲みます。"), noModel)).kind, "local");
+});
 test("local responses require an owner-bound pending request; edits, mode changes and other tabs invalidate stale work", async () => {
   const uid = "learner";
   accounts.changePreferences(uid, { mode: "local" });
@@ -310,6 +329,26 @@ test("semantic review repairs a schema-valid mistranslation and rejects unresolv
     /No connection/,
   );
   assert.equal(failures, 1);
+});
+
+test("deck generation fixes a mislabeled polite ending before review without rewriting the Japanese", async () => {
+  const spec = { topic: "Colors", difficulty: "N5" as const, count: 1, previous: [] };
+  const answer = { text: "これは赤です。", register: "neutral", tip: null } as const;
+  const raw = {
+    ...starterDeck, cards: [{ english: "This is red.", answers: [answer] }],
+  };
+  let revisions = 0;
+  const deck = await generateBatch(spec, async (job, validate) => {
+    if (job.task === "generate") {
+      revisions++;
+      return validate(raw);
+    }
+    assert.deepEqual(JSON.parse(job.input).cards[0].answers[0], { ...answer, register: "polite" });
+    return { reviews: [{ card: 1, issue: null }] };
+  });
+  assert.deepEqual(deck.cards[0].answers[0], { ...answer, register: "polite" });
+  assert.equal(raw.cards[0].answers[0].register, "neutral");
+  assert.equal(revisions, 1);
 });
 
 test("two learners can independently reuse the same client idempotency key", async () => {

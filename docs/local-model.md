@@ -1,6 +1,8 @@
 # Local inference
 
-In Settings, choose **Local model** on the device that will run inference. Kotoba checks WebGPU, acquires a GPU device, checks buffer limits, and inspects origin-private storage. A new installation asks for consent to 2.89 GB. A second learner using that browser can explicitly reuse the verified download. Kotoba sends practice results to its own server. The browser runs the model and receives its WebAssembly runtime from kotoba.
+In Settings, choose **Local model** on the device that will run inference. A new installation asks for consent to store 2.89 GB on that browser. A second learner using that browser can explicitly reuse the verified download. The runtime tries WebGPU on the first request that needs inference and can use the CPU when GPU initialization fails or acceleration is unavailable. The WebAssembly runtime and its compatibility build are served from Kotoba. Kotoba saves practice results to the account.
+
+If Local AI is the saved grading mode and a browser has no usable model, Kotoba shows a message at sign-in and grades by matching the deck's accepted answers. Local AI resumes on that browser once the model is available for the learner, and the saved account mode still applies on other devices.
 
 | Component | Pinned value |
 | --- | --- |
@@ -17,9 +19,9 @@ Qwen's instruction-tuned 4B release supports multilingual use. Its five-bit GGUF
 
 The runtime stores GGUFs in the browser’s origin-private file system. Installation streams a SHA-256 check against the pinned manifest. Every cache-only startup verifies the revision, stored verification receipt, actual file availability and size. Interrupted files use wllama's resumable download when the host supports ranges. The browser controls its storage grant. Clearing site data can erase weights and prior device consent. An intentional removal clears device installation history and releases model memory. [Storage persistence](https://developer.mozilla.org/en-US/docs/Web/API/StorageManager/persist) · [Eviction](https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria)
 
-Prewarm evaluates the grading prefix with the production schema. For the next exercise the worker rewinds its slot to the common token prefix and processes the new suffix. Each independent request contains the full system message and exactly one current user message. Account, task, teaching revision, instructions, schema, tokenizer, template and runtime configuration determine reuse. A change forces a cold prefill, including an explicit Reset to identical teaching text. Weights survive a mode change. Logout releases the worker. Private KV state lives only in worker memory.
+The first answer that requires local inference evaluates the grading prefix with the production schema. For the next exercise the worker rewinds its slot to the common token prefix and processes the new suffix. Each independent request contains the full system message and exactly one current user message. Account, task, teaching revision, instructions, schema, tokenizer, template and runtime configuration determine reuse. A change forces a cold prefill, including an explicit Reset to identical teaching text. Weights survive a mode change. Logout releases the worker. Private KV state lives only in worker memory.
 
-## Hardware results
+## Previous WebGPU measurements
 
 Measured November 29, 2026 on an Apple M5 MacBook Pro with 16 GB unified memory, macOS 27.2.1, Helium 0.22.5.1 / Chromium 158, Metal WebGPU. The browser granted a 10 GiB quota and declined a persistent-storage grant. All post-installation model evaluation ran with external HTTP requests blocked.
 
@@ -37,7 +39,7 @@ Two prompt alternatives were measured on the same model. Extra guidance about te
 
 A signed-in screen test opted in to existing weights, imported a two-card fixture, accepted a real unlisted synonym, resumed on the next card after reload, and displayed an anchored kanji correction. A subsequent exact reference match bypassed the model. The test also checked weak-device messaging by disabling WebGPU in one separate test tab. All external requests were blocked.
 
-The generator imported a one-card deck through the signed-in editor after the content review and generated-register checks. Its preferred example for “I write with a pen” was 私はペンで書きます。, correctly tagged polite. It also supplied ペンで書くよ。, which its own tip correctly described as casual while its register tag said neutral. The bounded register check catches unambiguous polite endings; subtler distinctions remain a model-quality limitation.
+The generator imported a one-card deck through the signed-in editor after the content review and generated-register checks. Its preferred example for “I write with a pen” was 私はペンで書きます。, correctly tagged polite. It also supplied ペンで書くよ。, which its own tip correctly described as casual while its register tag said neutral. The generator now corrects clear polite endings before review. The reviewer still checks subtler register distinctions and the meaning of each translation.
 
 In the test profile, moving the actual 2.89 GB file out of the runtime's expected path produced the missing-model decision. Ignore stayed dismissed after reload. Returning the same bytes and removing their verification receipt let Download again verify the existing file with zero external requests. Settings then removed the weight file from disk and a reload showed the first-install state. The disposable profile and its HTTP cache were cleaned up after testing.
 

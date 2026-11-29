@@ -106,7 +106,8 @@ try {
   const weak = await browser.newPage();
   await weak.addInitScript(() => Object.defineProperty(navigator, "gpu", { value: undefined }));
   await weak.goto(origin + "/settings#local-model");
-  await expect(weak.locator("#local-model .device-state")).toContainText("WebGPU", {timeout:30_000});
+  await expect(weak.locator("#local-model .device-state")).toContainText("Installed and available", {timeout:30_000});
+  await expect(weak.getByText(/Local AI can use the CPU/)).toBeVisible();
   await weak.close();
   console.log(JSON.stringify({ simulatedWeakDeviceMessage: true }));
   if (values.remove) {

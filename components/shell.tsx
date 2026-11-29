@@ -3,11 +3,12 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Sun, Moon, LogOut, LockKeyhole } from "lucide-react";
+import { toast } from "sonner";
 import { Wordmark } from "./brand";
 import { act, errorText } from "@/src/shared/client";
 import type { Settings } from "@/src/shared/types";
 import { Decision, notify } from "./ui/feedback";
-import { gradingPrefix } from "@/src/content/prompts";
+import { localModelChange } from "@/src/local/model";
 
 export function SiteHeader({ user }: { user: Settings | null }) {
   const path = usePathname(),
@@ -109,31 +110,49 @@ export function LocalWatcher({ user }: { user: Settings }) {
     return () => channel.close();
   }, []);
   useEffect(() => {
+    if (user.mode !== "local") return;
     let live = true;
-    if (user.mode === "local")
+    let checkId = 0;
+    const toastId = "local-unavailable-" + user.id;
+    const check = () => {
+      const id = ++checkId;
       void import("@/src/local")
         .then(async (m) => {
           const status = await m.getLocalStatus(user.id);
-          if (!live) return;
-          if (status.missing && !status.ignored) {
-            setMissing(true);
+          if (!live || id !== checkId) return;
+          const evicted = status.missing && status.supported;
+          setMissing(evicted && !status.ignored);
+          if ((status.cached && status.consented && status.supported) || evicted) {
+            toast.dismiss(toastId);
             return;
           }
-          if (status.cached && status.consented && status.supported)
-            await m.prepareLocal(user.id, String(user.promptRevision), gradingPrefix(user.teaching));
+          const reason = status.reason ?? "Set up the local model in Settings.";
+          toast.error("Using No AI on this device. " + reason, { id: toastId, duration: 10_000 });
         })
         .catch((e) => {
-          if (live) notify(errorText(e), "local-prepare");
+          if (live && id === checkId) {
+            toast.error("Using No AI on this device. " + errorText(e), { id: toastId });
+          }
         });
+    };
+    function onStorage(event: StorageEvent) {
+      if (event.key === null || event.key.startsWith("kotoba:model:")) check();
+    }
+    check();
+    window.addEventListener(localModelChange, check);
+    window.addEventListener("storage", onStorage);
     return () => {
       live = false;
+      window.removeEventListener(localModelChange, check);
+      window.removeEventListener("storage", onStorage);
+      toast.dismiss(toastId);
     };
-  }, [user.id, user.mode, user.promptRevision, user.teaching]);
+  }, [user.id, user.mode]);
   return (
     <Decision
-      open={missing}
+      open={user.mode === "local" && missing}
       title="Download the local model again?"
-      description="This browser no longer has the selected Qwen model. Downloading it again uses 2.89 GB on this device."
+      description="This browser no longer has the selected Qwen model. This device will use No AI until the model is available. Downloading it again uses 2.89 GB."
       cancel="Ignore"
       confirm="Download again"
       onOpenChange={(open) => {

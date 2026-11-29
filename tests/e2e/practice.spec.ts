@@ -25,6 +25,46 @@ async function expectStaticResult(page: Page, index: number, original: string, c
   await expect(button(page, correct ? "Next" : "Retry")).toBeFocused();
 }
 
+test("a fresh browser falls back at sign-in without changing the saved Local AI mode", async ({ page, browser }) => {
+  const account = await join(page);
+  const saved = await page.request.post(origin + "/api/action", {
+    headers: { origin }, data: { action: "preferences", data: { mode: "local" } },
+  });
+  expect(saved.ok()).toBe(true);
+
+  const device = await browser.newContext();
+  try {
+    const fresh = await device.newPage();
+    const requests: string[] = [];
+    fresh.on("request", (request) => requests.push(request.url()));
+    await fresh.addInitScript(() => {
+      if (navigator.gpu) {
+        navigator.gpu.requestAdapter = () => {
+          document.documentElement.dataset.probedGpu = "yes";
+          return Promise.reject(new Error("Test adapter unavailable"));
+        };
+      }
+    });
+    await signIn(fresh, account);
+    const fallback = /Using No AI on this device/;
+    await expect(fresh.getByText(fallback)).toBeVisible();
+    await fresh.getByRole("link", { name: "Start practice" }).click();
+    await expectPrompt(fresh, 0);
+    const answer = "わかりません。";
+    await field(fresh).fill(answer);
+    await button(fresh, "Submit").click();
+    await expectStaticResult(fresh, 0, answer, false);
+    await expect(fresh.getByRole("alert").filter({ hasText: fallback })).toBeVisible();
+    await fresh.getByRole("link", { name: "Settings", exact: true }).click();
+    await expect(fresh.getByRole("button", { name: /Local AI/ })).toHaveAttribute("aria-pressed", "true");
+    await expect(fresh.locator("#local-model .device-state")).toContainText("Ready to download");
+    await expect(fresh.locator("html")).not.toHaveAttribute("data-probed-gpu", "yes");
+    expect(requests.some((url) => url.includes("/local-runtime/") || url.includes("huggingface.co"))).toBe(false);
+  } finally {
+    await device.close();
+  }
+});
+
 test("Japanese IME, held Enter, cross-device resume and the ten-card 60% original pass", async ({
   page,
   browser,
@@ -198,15 +238,15 @@ test("a stale tab keeps its answer and cannot grade the next card", async ({ pag
 
 test("grading unavailable keeps the draft and allows an explicit switch to No AI", async ({ page }) => {
   await join(page);
-  const reply = await page.evaluate(async () => {
-    const response = await fetch("/api/action", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "preferences", data: { mode: "local" } }),
-    });
-    return response.status;
+  const connection = await page.request.post(origin + "/api/action", {
+    headers: { origin },
+    data: { action: "provider.add", data: { kind: "openai", name: "Limited", key: "fixture-primary-key" } },
   });
-  expect(reply).toBe(200);
+  expect(connection.ok()).toBe(true);
+  const mode = await page.request.post(origin + "/api/action", {
+    headers: { origin }, data: { action: "preferences", data: { mode: "external" } },
+  });
+  expect(mode.ok()).toBe(true);
   await page.getByRole("link", { name: "Start practice" }).click();
   await expectPrompt(page, 0);
   const answer = "水を飲んでいます。";

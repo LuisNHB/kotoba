@@ -1,6 +1,9 @@
 import type { Model, ModelManager } from "@wllama/wllama";
 import { OriginFiles } from "./origin-files";
-import { localModel, modelURL, silentLogger, type LocalProgress, type LocalStatus } from "./model";
+import {
+  LocalUnavailableError, localModel, localModelChange, modelURL, silentLogger,
+  type LocalProgress, type LocalStatus,
+} from "./model";
 
 const installKey = "kotoba:model:installed";
 const verifiedKey = "kotoba:model:verified";
@@ -32,37 +35,16 @@ async function getPinnedFile(manager: ModelManager) {
   return blob?.size === localModel.bytes ? { model: file, blob } : undefined;
 }
 
-async function readCapability(): Promise<{ reason: string | null; warning: string | null }> {
-  const unsupported = (reason: string) => ({ reason, warning: null });
-  if (!window.isSecureContext || !navigator.storage?.getDirectory) {
-    return unsupported("Local AI needs HTTPS or localhost and access to browser storage.");
+function browserRequirement() {
+  if (!window.isSecureContext) return "Open Kotoba on HTTPS or localhost to use local AI.";
+  if (!navigator.storage?.getDirectory) return "This browser does not provide private file storage for the local model.";
+  if (typeof WebAssembly === "undefined" || typeof Worker === "undefined") {
+    return "This browser does not support the local model runtime.";
   }
-  if (!navigator.gpu || !("Suspending" in WebAssembly)) {
-    return unsupported("Use a desktop browser with WebGPU and WebAssembly JSPI, such as current Chrome or Edge.");
-  }
-  try {
-    await navigator.storage.getDirectory();
-    const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
-    if (!adapter || adapter.info?.isFallbackAdapter) return unsupported("A hardware WebGPU adapter is required.");
-    const requiredLimits = { maxStorageBufferBindingSize: 128 * 1024 ** 2, maxBufferSize: 256 * 1024 ** 2 };
-    if (adapter.limits.maxStorageBufferBindingSize < requiredLimits.maxStorageBufferBindingSize ||
-        adapter.limits.maxBufferSize < requiredLimits.maxBufferSize) return unsupported("This GPU has insufficient buffer capacity.");
-    const device = await adapter.requestDevice({ requiredLimits });
-    device.destroy();
-    const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
-    const marginal = (memory !== undefined && memory <= 4) || adapter.limits.maxBufferSize < 512 * 1024 ** 2;
-    return { reason: null, warning: marginal ? "This device may grade slowly or run out of graphics memory." : null };
-  } catch {
-    return unsupported("The browser could not open its GPU or private file storage. Try another browser or another AI mode.");
-  }
+  return null;
 }
 
-let capability: Promise<{ reason: string | null; warning: string | null }> | undefined;
-function probe() {
-  // Acquire and release a probe device once per tab, outside the heavy inference worker.
-  capability ??= readCapability();
-  return capability;
-}
+const storageProblem = "Private browser storage is unavailable. Check this site's storage permissions.";
 
 export async function getLocalStatus(owner: string): Promise<LocalStatus> {
   const result: LocalStatus = {
@@ -71,33 +53,32 @@ export async function getLocalStatus(owner: string): Promise<LocalStatus> {
   };
   if (typeof window === "undefined") return { ...result, reason: "Local AI runs in your browser." };
   try {
-    const { reason, warning } = await probe();
-    result.reason = reason;
-    result.warning = warning;
+    result.reason = browserRequirement();
+    if (result.reason) return result;
+    if (!navigator.gpu) result.warning = "WebGPU is unavailable in this browser. Local AI can use the CPU, which may take longer.";
+    await navigator.storage.getDirectory();
     const installed = localStorage.getItem(installKey);
     result.consented = localStorage.getItem(consentPrefix + owner) === localModel.revision;
     result.ignored = sessionStorage.getItem(ignorePrefix + owner) === localModel.revision;
     result.update = Boolean(installed && installed !== localModel.revision);
-    if (navigator.storage && "getDirectory" in navigator.storage) {
-      const cached = await getPinnedFile(await getManager());
-      result.cached = Boolean(cached) && localStorage.getItem(verifiedKey) === localModel.sha256;
-      result.missing = result.consented && installed === localModel.revision && !result.cached;
-      result.persistent = await navigator.storage.persisted?.().catch(() => null) ?? null;
-      if (!result.reason && !cached) {
-        const estimates = await navigator.storage.estimate?.().catch(() => undefined);
-        const required = localModel.bytes + 96 * 1024 ** 2;
-        if (estimates?.quota !== undefined && estimates.usage !== undefined) {
-          const manager = await getManager();
-          const key = await manager.cacheManager.getNameFromURL(modelURL);
-          const partial = Math.max(0, Math.min(await manager.cacheManager.getSize(key), localModel.bytes));
-          if (estimates.quota - estimates.usage + partial < required) result.reason = "Free about 3 GB of browser storage to install this model.";
-        }
+    const manager = await getManager();
+    const cached = await getPinnedFile(manager);
+    result.cached = Boolean(cached) && localStorage.getItem(verifiedKey) === localModel.sha256;
+    result.missing = result.consented && installed === localModel.revision && !result.cached;
+    result.persistent = await navigator.storage.persisted?.().catch(() => null) ?? null;
+    if (!cached) {
+      const estimates = await navigator.storage.estimate?.().catch(() => undefined);
+      const required = localModel.bytes + 96 * 1024 ** 2;
+      if (estimates?.quota !== undefined && estimates.usage !== undefined) {
+        const key = await manager.cacheManager.getNameFromURL(modelURL);
+        const partial = Math.max(0, Math.min(await manager.cacheManager.getSize(key), localModel.bytes));
+        if (estimates.quota - estimates.usage + partial < required) result.reason = "Free about 3 GB of browser storage to install this model.";
       }
     }
     result.supported = !result.reason;
     return result;
   } catch {
-    return { ...result, supported: false, reason: "Private browser storage is unavailable. Check this site's storage permissions." };
+    return { ...result, supported: false, reason: storageProblem };
   }
 }
 
@@ -176,22 +157,38 @@ export async function installLocal(owner: string, onProgress: (progress: LocalPr
   } finally {
     if (currentDownload === controller) currentDownload = undefined;
   }
+  window.dispatchEvent(new Event(localModelChange));
   return getLocalStatus(owner);
 }
 
 export function cancelInstall() { currentDownload?.abort(); }
 
 export async function cachedModelFor(owner: string): Promise<Model> {
-  if (localStorage.getItem(consentPrefix + owner) !== localModel.revision) {
-    throw new Error("Choose the local model on this device in Settings first.");
+  const requirement = browserRequirement();
+  if (requirement) throw new LocalUnavailableError(requirement);
+  try {
+    if (localStorage.getItem(consentPrefix + owner) !== localModel.revision) {
+      throw new LocalUnavailableError("Set up the local model on this device in Settings.");
+    }
+    if (localStorage.getItem(verifiedKey) === localModel.sha256) {
+      const pinned = await getPinnedFile(await getManager());
+      if (pinned) return pinned.model;
+    }
+  } catch (error) {
+    if (error instanceof LocalUnavailableError) throw error;
+    throw new LocalUnavailableError(storageProblem);
   }
-  const capability = await probe();
-  if (capability.reason) throw new Error(capability.reason);
-  const pinned = await getPinnedFile(await getManager());
-  if (!pinned || localStorage.getItem(verifiedKey) !== localModel.sha256) {
-    throw new Error("The local model is missing. Open Settings to download it or choose another mode.");
+  throw new LocalUnavailableError("The local model is missing. Download it again in Settings.");
+}
+
+export async function localGradingProblem(owner: string): Promise<string | null> {
+  try {
+    await cachedModelFor(owner);
+    return null;
+  } catch (error) {
+    if (error instanceof LocalUnavailableError) return error.message;
+    throw error;
   }
-  return pinned.model;
 }
 
 export async function deleteFiles() {
@@ -213,4 +210,5 @@ export async function deleteFiles() {
       if (key.startsWith(consentPrefix)) localStorage.removeItem(key);
     }
   });
+  window.dispatchEvent(new Event(localModelChange));
 }

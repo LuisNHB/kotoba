@@ -16,9 +16,8 @@ export function Auth({ registering = false }: { registering?: boolean }) {
     setBusy(true);
     setError("");
     const data = Object.fromEntries(new FormData(e.currentTarget));
-    const token = new URLSearchParams(window.location.hash.slice(1)).get("invite");
     try {
-      await act(join ? "register" : "login", { ...data, invite: token || data.invite });
+      await act(join ? "register" : "login", data);
       const channel = new BroadcastChannel("kotoba-account");
       channel.postMessage("account-changed");
       channel.close();
@@ -51,7 +50,7 @@ export function Auth({ registering = false }: { registering?: boolean }) {
           <h1>{join ? "Join your study space" : "Welcome back."}</h1>
           <p className="lead">
             {join
-              ? "Use an invitation from your site owner to create your account."
+              ? "Create an account to start practising Japanese."
               : "Sign in to your Japanese practice space."}
           </p>
           <form onSubmit={submit} key={String(join)} method="post" action="/api/action">
@@ -87,12 +86,6 @@ export function Auth({ registering = false }: { registering?: boolean }) {
                 </button>
               </span>
             </label>
-            {join && !registering && (
-              <label>
-                Invitation code
-                <input name="invite" required autoComplete="off" />
-              </label>
-            )}
             <InlineError>{error}</InlineError>
             <Button className="wide" disabled={busy}>
               {busy ? "Please wait…" : join ? "Create account" : "Sign in"}
@@ -100,11 +93,12 @@ export function Auth({ registering = false }: { registering?: boolean }) {
           </form>
           <div className="auth-switch">
             {join ? <KeyRound size={15} /> : <LockKeyhole size={15} />}
-            <span>{join ? "Already have an account?" : "Have an invitation?"}</span>
+            <span>{join ? "Already have an account?" : "New to kotoba?"}</span>
             <button
               className="textbtn"
               onClick={() => {
                 setJoin(!join);
+                setVisible(false);
                 setError("");
               }}
             >

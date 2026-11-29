@@ -31,7 +31,6 @@ before(async () => {
   process.env.KOTOBA_ENCRYPTION_KEY = randomBytes(32).toString("base64");
   const database = await import("../src/server/db");
   db = database.sqlite;
-  database.migrate();
   api = await import("../src/providers");
   store = await import("../src/providers/store");
   oauth = await import("../src/providers/oauth");

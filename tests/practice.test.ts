@@ -1,9 +1,7 @@
 import { test, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { setImmediate as nextTurn } from "node:timers/promises";
-import Database from "better-sqlite3";
 import type { PracticeView } from "../src/shared/types";
 import { defaultTeaching, starterDeck, type Grade } from "../src/content";
 import { generateBatch, type ModelJob } from "../src/shared/generation";
@@ -14,8 +12,8 @@ let id: string;
 before(async () => {
   process.env.KOTOBA_DB = ":memory:";
   database = await import("../src/server/db");
-  database.migrate();
-  database.migrate();
+  assert.deepEqual(database.sqlite.prepare("SELECT id FROM users").all(), []);
+  assert.deepEqual(database.sqlite.pragma("foreign_key_check"), []);
   accounts = await import("../src/server/accounts");
   decks = await import("../src/server/decks");
   practice = await import("../src/server/practice");
@@ -106,44 +104,6 @@ test("No AI accepts listed answers only, and external grading short-circuits aut
   assert.equal(reply.references, undefined);
 });
 
-test("upgrading existing accounts preserves completed practice and switches retired grading preferences to No AI", () => {
-  const old = new Database(":memory:");
-  try {
-    old.pragma("foreign_keys = ON");
-    for (const name of ["0001_kotoba", "0002_review_resume"])
-      old.exec(readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), "utf8"));
-    old.exec(`
-      INSERT INTO users (id, username, password_hash, mode, onboarded, teaching, epoch) VALUES
-        ('learner', 'learner', 'fixture', 'local', 1, 'Custom teaching', 5),
-        ('external', 'external', 'fixture', 'external', 1, NULL, 3);
-      INSERT INTO decks (id, user_id, name, description, difficulty, created_at)
-        VALUES ('deck', 'learner', 'Test deck', 'Test', 'N5', 0);
-      INSERT INTO cards (id, deck_id, position, english, answers)
-        VALUES ('card', 'deck', 0, 'I drink water.', '[]');
-      INSERT INTO attempts
-        (id, user_id, deck_id, card_id, revision, epoch, round, seq, mode, original, local_day, created_at, correct, result)
-      VALUES
-        ('completed', 'learner', 'deck', 'card', 1, 5, '', 0, 'local', '水を飲む', '2026-11-29', 0, 1,
-          '{"kind":"result","mode":"local","grade":{"verdict":"correct","feedback":[]}}'),
-        ('pending', 'learner', 'deck', 'card', 1, 5, '', 1, 'local', '水を飲みます', '2026-11-29', 0, NULL, NULL);
-    `);
-    const migration = readFileSync(new URL("../migrations/0003_remove_local_grading.sql", import.meta.url), "utf8");
-    old.transaction(() => old.exec(migration)).immediate();
-    assert.deepEqual(old.prepare("SELECT mode, onboarded, teaching, epoch FROM users WHERE id='learner'").get(), {
-      mode: "none", onboarded: 1, teaching: "Custom teaching", epoch: 6,
-    });
-    assert.deepEqual(old.prepare("SELECT mode, epoch FROM users WHERE id='external'").get(), {
-      mode: "external", epoch: 3,
-    });
-    assert.deepEqual(old.prepare("SELECT id, correct, result FROM attempts").all(), [{
-      id: "completed", correct: 1, result: JSON.stringify({ kind: "result", grade: correct }),
-    }]);
-    assert.throws(() => old.prepare("UPDATE users SET mode='local'").run(), /CHECK constraint failed/);
-    assert.deepEqual(old.pragma("foreign_key_check"), []);
-  } finally {
-    old.close();
-  }
-});
 test("a failed grader has no verdict and retrying an unlisted answer can earn full credit", async () => {
   database.sqlite.prepare("UPDATE users SET mode='external' WHERE id='learner'").run();
   const input = submission(practice.openPractice("learner", id), "朝ごとに水を飲んでいます。");
@@ -242,11 +202,10 @@ test("stable card IDs keep completion through editing and reordering, removal ch
   assert.notEqual(copy, id);
   assert.deepEqual(decks.exportDeck(uid, copy), file);
 });
-test("invitations are single-use; salts, sessions, teaching and starter copies remain private", async () => {
-  const invite = accounts.createInvite();
-  const uid = await accounts.register("ReaderOne", "an-example-passphrase", invite);
-  await assert.rejects(accounts.register("ReaderTwo", "an-example-passphrase", invite));
-  const other = await accounts.register("ReaderTwo", "an-example-passphrase", accounts.createInvite());
+test("registration enforces unique usernames; salts, sessions, teaching and starter copies remain private", async () => {
+  const uid = await accounts.register("ReaderOne", "an-example-passphrase");
+  await assert.rejects(accounts.register("readerone", "an-example-passphrase"), /username is already in use/);
+  const other = await accounts.register("ReaderTwo", "an-example-passphrase");
   const { sqlite } = database;
   const hashes = sqlite.prepare("SELECT password_hash h FROM users WHERE id IN (?,?)").all(uid, other) as {
     h: string;

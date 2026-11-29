@@ -1,0 +1,10 @@
+.git
+.env*
+.next
+data
+node_modules
+next-env.d.ts
+*.tsbuildinfo
+playwright-report
+test-results
+nvim.log

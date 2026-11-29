@@ -49,10 +49,7 @@ async function dispatch(request: Request) {
     const ip =
       process.env.KOTOBA_TRUST_PROXY === "true" ? request.headers.get("x-real-ip") || "site" : "site";
     throttle("auth:" + ip, 100);
-    const id =
-      action === "login"
-        ? await authenticate(username, password)
-        : await register(username, password, z.string().min(1).max(150).parse(data.invite));
+    const id = action === "login" ? await authenticate(username, password) : await register(username, password);
     await signIn(id);
     return {};
   }

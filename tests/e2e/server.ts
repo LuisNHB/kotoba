@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdirSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { database, directory, origin } from "./environment";
@@ -16,12 +16,6 @@ const env = {
   OPENAI_PLAN_APPROVED: "false",
   OPENAI_PLAN_LOCAL: "false",
 };
-const migration = spawnSync(process.execPath, ["--import", "tsx", "scripts/migrate.ts"], {
-  env,
-  stdio: "inherit",
-});
-if (migration.error) throw migration.error;
-if (migration.status !== 0) throw new Error("Could not migrate the disposable test database.");
 const next = createRequire(import.meta.url).resolve("next/dist/bin/next");
 const mode = process.env.KOTOBA_E2E_PRODUCTION === "1" ? "start" : "dev";
 const server = spawn(

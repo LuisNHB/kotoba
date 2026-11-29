@@ -12,31 +12,16 @@ export const digest = (value: string) => createHash("sha256").update(value).dige
 const life = 14 * 24 * 60 * 60 * 1000;
 const hashOptions = { memoryCost: 65536, timeCost: 3, parallelism: 1 };
 let dummy: Promise<string> | undefined;
-export function createInvite() {
-  const token = randomBytes(24).toString("base64url");
-  sqlite.prepare("DELETE FROM invites WHERE expires<=?").run(Date.now());
-  sqlite.prepare("INSERT INTO invites VALUES (?,?)").run(digest(token), Date.now() + 24 * 3600 * 1000);
-  return token;
-}
-export async function register(username: string, password: string, invite: string) {
+export async function register(username: string, password: string) {
   const name = username.trim();
   insist(
     /^[\p{L}\p{N}_-]{2,40}$/u.test(name),
     "Use 2–40 letters, numbers, dashes or underscores for your username.",
   );
   insist(password.length >= 12 && password.length <= 256, "Choose a password with 12–256 characters.");
-  const key = digest(invite);
-  insist(
-    sqlite.prepare("SELECT 1 FROM invites WHERE digest=? AND expires>?").get(key, Date.now()),
-    "This invite is invalid or has expired.",
-  );
   const passwordHash = await hash(password, hashOptions);
   return sqlite
     .transaction(() => {
-      insist(
-        sqlite.prepare("DELETE FROM invites WHERE digest=? AND expires>?").run(key, Date.now()).changes === 1,
-        "This invite has already been used.",
-      );
       insist(
         !db.select({ id: users.id }).from(users).where(eq(users.username, name)).get(),
         "That username is already in use.",

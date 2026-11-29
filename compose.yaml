@@ -1,0 +1,15 @@
+services:
+  kotoba:
+    build: .
+    env_file: .env
+    environment:
+      KOTOBA_DB: /app/data/study.sqlite
+    ports:
+      - "127.0.0.1:${KOTOBA_PORT:-3000}:3000"
+    volumes:
+      - data:/app/data
+    init: true
+    restart: unless-stopped
+
+volumes:
+  data:

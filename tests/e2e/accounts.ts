@@ -1,28 +1,18 @@
-import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
-import { database, origin } from "./environment";
+import { origin } from "./environment";
 
 export async function join(page: Page) {
-  // Exercise the owner's documented command for each one-use invitation.
-  const output = execFileSync(process.execPath, ["--import", "tsx", "scripts/invite.ts"], {
-    encoding: "utf8",
-    env: { ...process.env, APP_ORIGIN: origin, KOTOBA_DB: database },
-  });
-  const invitation = output.trim().split("\n").at(-1)!;
   const username = "learner_" + randomBytes(8).toString("hex");
   const password = randomBytes(24).toString("base64url");
   try {
-    await page.goto(invitation, { waitUntil: "domcontentloaded" });
+    await page.goto(origin, { waitUntil: "domcontentloaded" });
   } catch (error) {
     // A fresh Chromium context can abort its initial navigation while starting.
-    if (!(error instanceof Error) || !error.message.includes("net::ERR_ABORTED")) {
-      throw new Error("Could not open the registration screen.");
-    }
-    await page.goto(invitation, { waitUntil: "domcontentloaded" }).catch(() => {
-      throw new Error("Could not open the registration screen after retrying.");
-    });
+    if (!(error instanceof Error) || !error.message.includes("net::ERR_ABORTED")) throw error;
+    await page.goto(origin, { waitUntil: "domcontentloaded" });
   }
+  await page.getByRole("button", { name: "Create an account", exact: true }).click();
   await page.getByRole("textbox", { name: "Username" }).fill(username);
   await page.locator('input[name="password"]').fill(password);
   await page.getByRole("button", { name: "Create account", exact: true }).click();

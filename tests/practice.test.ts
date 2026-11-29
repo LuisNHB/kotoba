@@ -1,7 +1,9 @@
 import { test, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { setImmediate as nextTurn } from "node:timers/promises";
+import Database from "better-sqlite3";
 import type { PracticeView } from "../src/shared/types";
 import { defaultTeaching, starterDeck, type Grade } from "../src/content";
 import { generateBatch, type ModelJob } from "../src/shared/generation";
@@ -84,7 +86,7 @@ test("an original pass with six first-time successes resumes immediately and rev
   assert.deepEqual(summary(), before);
   assert.deepEqual(decks.history(owner), days);
 });
-test("No AI accepts listed answers only, and both AI modes short-circuit their authored references", async () => {
+test("No AI accepts listed answers only, and external grading short-circuits authored references", async () => {
   let view = practice.openPractice("learner", id);
   await assert.rejects(practice.submitAnswer("learner", submission(view, "  "), noModel));
   assert.equal(summary().attempted, 0);
@@ -93,19 +95,53 @@ test("No AI accepts listed answers only, and both AI modes short-circuit their a
     submission(view, "朝ごとに水を飲んでいます。"),
     noModel,
   );
-  assert.equal(staticReply.kind, "result");
-  for (const mode of ["external", "local"]) {
-    database.sqlite.prepare("UPDATE users SET mode=? WHERE id=?").run(mode, "learner");
-    view = practice.openPractice("learner", id);
-    const card = starterDeck.cards.find((c) => c.english === view.card?.english)!;
-    const plain = card.answers.find((a) => a.register === "plain")!;
-    const reply = await practice.submitAnswer("learner", submission(view, plain.text), noModel);
-    assert.equal(reply.kind, "result");
-    if (reply.kind === "result") {
-      assert.equal(reply.grade.verdict, "correct");
-      assert.equal(reply.grade.feedback[0].type, "tip");
-      assert.equal(reply.references, undefined);
-    }
+  assert.equal(staticReply.grade.verdict, "retry");
+  assert.deepEqual(staticReply.references, starterDeck.cards[0].answers);
+  database.sqlite.prepare("UPDATE users SET mode='external' WHERE id=?").run("learner");
+  view = practice.openPractice("learner", id);
+  const plain = starterDeck.cards[0].answers.find((a) => a.register === "plain")!;
+  const reply = await practice.submitAnswer("learner", submission(view, plain.text), noModel);
+  assert.equal(reply.grade.verdict, "correct");
+  assert.equal(reply.grade.feedback[0].type, "tip");
+  assert.equal(reply.references, undefined);
+});
+
+test("upgrading existing accounts preserves completed practice and switches retired grading preferences to No AI", () => {
+  const old = new Database(":memory:");
+  try {
+    old.pragma("foreign_keys = ON");
+    for (const name of ["0001_kotoba", "0002_review_resume"])
+      old.exec(readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), "utf8"));
+    old.exec(`
+      INSERT INTO users (id, username, password_hash, mode, onboarded, teaching, epoch) VALUES
+        ('learner', 'learner', 'fixture', 'local', 1, 'Custom teaching', 5),
+        ('external', 'external', 'fixture', 'external', 1, NULL, 3);
+      INSERT INTO decks (id, user_id, name, description, difficulty, created_at)
+        VALUES ('deck', 'learner', 'Test deck', 'Test', 'N5', 0);
+      INSERT INTO cards (id, deck_id, position, english, answers)
+        VALUES ('card', 'deck', 0, 'I drink water.', '[]');
+      INSERT INTO attempts
+        (id, user_id, deck_id, card_id, revision, epoch, round, seq, mode, original, local_day, created_at, correct, result)
+      VALUES
+        ('completed', 'learner', 'deck', 'card', 1, 5, '', 0, 'local', '水を飲む', '2026-11-29', 0, 1,
+          '{"kind":"result","mode":"local","grade":{"verdict":"correct","feedback":[]}}'),
+        ('pending', 'learner', 'deck', 'card', 1, 5, '', 1, 'local', '水を飲みます', '2026-11-29', 0, NULL, NULL);
+    `);
+    const migration = readFileSync(new URL("../migrations/0003_remove_local_grading.sql", import.meta.url), "utf8");
+    old.transaction(() => old.exec(migration)).immediate();
+    assert.deepEqual(old.prepare("SELECT mode, onboarded, teaching, epoch FROM users WHERE id='learner'").get(), {
+      mode: "none", onboarded: 1, teaching: "Custom teaching", epoch: 6,
+    });
+    assert.deepEqual(old.prepare("SELECT mode, epoch FROM users WHERE id='external'").get(), {
+      mode: "external", epoch: 3,
+    });
+    assert.deepEqual(old.prepare("SELECT id, correct, result FROM attempts").all(), [{
+      id: "completed", correct: 1, result: JSON.stringify({ kind: "result", grade: correct }),
+    }]);
+    assert.throws(() => old.prepare("UPDATE users SET mode='local'").run(), /CHECK constraint failed/);
+    assert.deepEqual(old.pragma("foreign_key_check"), []);
+  } finally {
+    old.close();
   }
 });
 test("a failed grader has no verdict and retrying an unlisted answer can earn full credit", async () => {
@@ -145,58 +181,6 @@ test("a failed grader has no verdict and retrying an unlisted answer can earn fu
   assert.equal(calls, 1);
   assert.equal(summary().firstCorrect, 1);
   assert.equal((await practice.submitAnswer("learner", input, noModel)).kind, "result");
-});
-test("a browser can finish a pending local turn with No AI while the account stays on Local AI", async () => {
-  const uid = "learner";
-  accounts.changePreferences(uid, { mode: "local" });
-  const view = practice.openPractice(uid, id);
-  const answer = submission(view, "わかりません。");
-  assert.equal((await practice.submitAnswer(uid, answer, noModel)).kind, "local");
-
-  const fallback = await practice.submitAnswer(uid, { ...answer, skipLocal: true }, noModel);
-  assert.deepEqual(fallback, {
-    kind: "result", mode: "none", grade: { verdict: "retry", feedback: [] },
-    references: starterDeck.cards[0].answers,
-  });
-  assert.deepEqual(practice.finishLocal(uid, answer.id, correct), fallback);
-  assert.equal(accounts.settings(uid).mode, "local");
-  const next = practice.openPractice(uid, id);
-  assert.equal(next.mode, "local");
-  assert.equal(next.card?.cursor.seq, 1);
-  assert.equal((await practice.submitAnswer(uid, submission(next, "水を飲みます。"), noModel)).kind, "local");
-});
-test("local responses require an owner-bound pending request; edits, mode changes and other tabs invalidate stale work", async () => {
-  const uid = "learner";
-  accounts.changePreferences(uid, { mode: "local" });
-  let view = practice.openPractice(uid, id);
-  let input = submission(view, "私は毎朝お水を飲みます。");
-  assert.equal((await practice.submitAnswer(uid, input, noModel)).kind, "local");
-  assert.throws(() => practice.finishLocal("other", input.id, correct));
-  assert.equal(summary().attempted, 0);
-  const edit = decks.readDeck(uid, id),
-    file = decks.exportDeck(uid, id);
-  file.cards[0].english = "Every morning, I drink water.";
-  decks.updateDeck(
-    uid,
-    id,
-    file,
-    edit.cards.map((c) => c.id!),
-    edit.version!,
-  );
-  assert.throws(() => practice.finishLocal(uid, input.id, correct), /changed/);
-  view = practice.openPractice(uid, id);
-  input = submission(view, "私は毎朝お水を飲みます。");
-  await practice.submitAnswer(uid, input, noModel);
-  accounts.saveTeaching(uid, "Accept natural Japanese.");
-  assert.throws(() => practice.finishLocal(uid, input.id, correct), /changed/);
-  view = practice.openPractice(uid, id);
-  const a = submission(view, "朝ごとに水を飲みます。"),
-    b = submission(view, "毎朝お水を飲みます。");
-  await practice.submitAnswer(uid, a, noModel);
-  await practice.submitAnswer(uid, b, noModel);
-  practice.finishLocal(uid, a.id, correct);
-  assert.throws(() => practice.finishLocal(uid, b.id, correct), /already graded/);
-  assert.equal(summary().completed, 1);
 });
 test("deck switch or card removal during a slow external response cannot record a verdict", async () => {
   const uid = "learner";

@@ -1,6 +1,6 @@
 # kotoba
 
-kotoba is a private English-to-Japanese practice site. Each invitation creates one account with an independent, editable copy of the ten-sentence **Everyday Japanese · N5** deck. No AI mode works without credentials. The app also supports server-side provider connections and optional on-device grading and deck generation.
+kotoba is a private English-to-Japanese practice site. Each invitation creates one account with an independent, editable copy of the ten-sentence **Everyday Japanese · N5** deck. No AI mode works without credentials. Connect an external AI provider for grading and deck generation.
 
 ## Start locally
 
@@ -13,7 +13,9 @@ npm run db:migrate
 npm run dev
 ```
 
-In a second terminal, run `npm run invite`. Open the invitation it prints, create your account, then choose **Continue without AI**, connect a provider, or opt in to the local model. Each invitation expires after 24 hours and redeems once. Run the same command on the host for each additional learner and share the link privately. The URL fragment keeps the invitation out of browser requests until the registration form submits it. If port 3000 is in use, set `APP_ORIGIN` in `.env` to your chosen loopback URL and pass the matching port to `npm run dev -- --port 3001`.
+In a second terminal, run `npm run invite`. Open the invitation it prints, create your account, then choose **Continue without AI** or connect a provider. Each invitation expires after 24 hours and redeems once. Run the same command on the host for each additional learner and share the link privately. The URL fragment keeps the invitation out of browser requests until the registration form submits it. If port 3000 is in use, set `APP_ORIGIN` in `.env` to your chosen loopback URL and pass the matching port to `npm run dev -- --port 3001`.
+
+For local ChatGPT plan access, run `npm run setup:chatgpt` and start Kotoba with the printed command. Create or open your Kotoba session at the printed `127.0.0.1` address, then choose **Continue with ChatGPT** in Settings.
 
 ## Run a private site
 
@@ -22,11 +24,11 @@ In a second terminal, run `npm run invite`. Open the invitation it prints, creat
 3. Start with `npm start` behind a TLS reverse proxy. Bind the Node listener to an internal interface where appropriate, for example `npm start -- --hostname 127.0.0.1`. Disable request body and query-string logging at the proxy. If the proxy overwrites `X-Real-IP` on every request, set `KOTOBA_TRUST_PROXY=true` to apply per-IP login throttling alongside the username limit.
 4. Back up SQLite with its online backup API or `sqlite3 /data/kotoba.sqlite '.backup /secure/backup.sqlite'`. If using external AI, generate the server-only `KOTOBA_ENCRYPTION_KEY` with `openssl rand -base64 32`. Keep the key in the host’s secret storage and back it up separately. Restarting with the same key preserves access to saved provider credentials.
 
-For OpenAI, Claude, Gemini, DeepSeek, Grok and OpenRouter API keys, and OpenAI's registration for hosted ChatGPT plan inference, see [Provider setup](docs/providers.md). The 2.89 GB local download requires consent per learner and browser. See [Local inference](docs/local-model.md) for model requirements and the tested language cases.
+For OpenAI, Claude, Gemini, DeepSeek, Grok and OpenRouter API keys, and OpenAI's registration for hosted ChatGPT plan inference, see [Provider setup](docs/providers.md).
 
 ## Decks and checks
 
-The portable [Deck v1 schema](src/content/deck-v1.schema.json), [starter deck](src/content/everyday-japanese.json), and [Grading v1 schema](src/content/grading-v1.schema.json) are in the repository. Open a deck from the catalogue or Settings to edit it or download its JSON. Deck files contain exercise content only.
+The portable [Deck v1 schema](src/content/deck-v1.schema.json), [starter deck](src/content/everyday-japanese.json), and [Grading v1 schema](src/content/grading-v1.schema.json) are in the repository. Open a deck from the Decks page to edit it or download its JSON. Deck files contain exercise content only.
 
 ```sh
 npm run typecheck

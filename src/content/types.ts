@@ -1,6 +1,6 @@
 export type Difficulty = "N5" | "N4" | "N3" | "N2" | "N1";
 export type Register = "polite" | "plain" | "neutral";
-export type Mode = "none" | "local" | "external";
+export type Mode = "none" | "external";
 
 export interface Answer {
   text: string;

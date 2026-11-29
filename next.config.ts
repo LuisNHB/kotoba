@@ -4,12 +4,6 @@ const config: NextConfig = {
   logging: { incomingRequests: false, browserToTerminal: false, serverFunctions: false },
   poweredByHeader: false,
   serverExternalPackages: ["better-sqlite3", "@node-rs/argon2"],
-  outputFileTracingIncludes: {
-    "/local-runtime/*": [
-      "./node_modules/@wllama/wllama/esm/wasm/wllama.wasm",
-      "./node_modules/@wllama/wllama-compat/wasm/wllama.wasm",
-    ],
-  },
   async headers() {
     return [
       {

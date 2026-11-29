@@ -35,6 +35,8 @@ function config() {
     if (origin.protocol !== "http:" || origin.hostname !== "127.0.0.1" || !uuidHost.test(hostId)) {
       throw new ProviderError("Local ChatGPT authorization needs a 127.0.0.1 site and a persistent host ID.");
     }
+  } else if (origin.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname)) {
+    throw new ProviderError("To enable ChatGPT sign-in for this local installation, run npm run setup:chatgpt and restart Kotoba.");
   } else if (
     process.env.OPENAI_PLAN_APPROVED !== "true" || !issuedClient(clientId) || origin.protocol !== "https:"
   ) {
@@ -52,9 +54,16 @@ function config() {
   };
 }
 
-export function getPlanAvailability() {
+export function getPlanAvailability(requestHost?: string | null): { available: boolean; reason: string; setupUrl?: string } {
   try {
-    config();
+    const cfg = config();
+    if (cfg.local && requestHost && requestHost.toLowerCase() !== new URL(cfg.redirectUri).host) {
+      return {
+        available: false,
+        reason: "Connect your ChatGPT plan from Kotoba’s 127.0.0.1 address.",
+        setupUrl: new URL("/settings#connections", cfg.redirectUri).href,
+      };
+    }
     return {
       available: true,
       reason: "Connect your ChatGPT plan with OpenAI. Eligible requests use your plan or credits.",

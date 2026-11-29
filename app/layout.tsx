@@ -4,7 +4,7 @@ import "@fontsource-variable/bricolage-grotesque/wght.css";
 import "@fontsource-variable/noto-sans-jp/wght.css";
 import "./globals.css";
 import { getSession } from "@/src/server/session";
-import { SiteHeader, LocalWatcher } from "@/components/shell";
+import { SiteHeader } from "@/components/shell";
 import { Notifications } from "@/components/ui/feedback";
 
 export const metadata: Metadata = {
@@ -39,7 +39,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           {children}
         </main>
         <Notifications />
-        {user && <LocalWatcher key={user.id} user={user} />}
       </body>
     </html>
   );

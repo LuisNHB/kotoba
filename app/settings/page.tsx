@@ -1,5 +1,5 @@
+import { headers } from "next/headers";
 import { requireUser } from "@/src/server/session";
-import { catalogue } from "@/src/server/decks";
 import { listConnections, getPlanAvailability } from "@/src/providers";
 import { SettingsPanel } from "@/components/settings";
 export const metadata = { title: "Settings" };
@@ -13,8 +13,7 @@ export default async function SettingsPage({
     <SettingsPanel
       initial={user}
       initialConnections={listConnections(user.id)}
-      plan={getPlanAvailability()}
-      decks={catalogue(user.id)}
+      plan={getPlanAvailability((await headers()).get("host"))}
       outcome={(await searchParams).connection}
     />
   );

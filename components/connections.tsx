@@ -2,12 +2,13 @@
 import { useState } from "react";
 import { ArrowUp, ArrowDown, KeyRound, RefreshCw, Unplug, Trash2 } from "lucide-react";
 import { apiKeyProviders, providerNames, type PublicConnection } from "@/src/providers/types";
+import type { getPlanAvailability } from "@/src/providers/oauth";
 import { act, errorText } from "@/src/shared/client";
 import { Decision, InlineError, notify } from "./ui/feedback";
 type Props = {
   connections: PublicConnection[];
   setConnections: (v: PublicConnection[]) => void;
-  plan: { available: boolean; reason: string };
+  plan: ReturnType<typeof getPlanAvailability>;
   onChange: () => void;
 };
 export function Connections({ connections, setConnections, plan, onChange }: Props) {
@@ -214,11 +215,15 @@ export function Connections({ connections, setConnections, plan, onChange }: Pro
       </form>
       <h3>Sign in with ChatGPT</h3>
       <p className="help">{plan.reason}</p>
-      <form method="post" action="/api/oauth/start">
-        <button className="btn secondary" disabled={!plan.available || busy}>
-          Continue with ChatGPT
-        </button>
-      </form>
+      {plan.setupUrl ? (
+        <a className="btn secondary" href={plan.setupUrl}>Open Kotoba on 127.0.0.1</a>
+      ) : (
+        <form method="post" action="/api/oauth/start">
+          <button className="btn secondary" disabled={!plan.available || busy} data-oai-siwc-button="true">
+            Continue with ChatGPT
+          </button>
+        </form>
+      )}
       {connections.some((c) => c.kind === "chatgpt") && (
         <a className="textbtn" href="https://chatgpt.com/settings/usage" rel="noreferrer">
           Manage ChatGPT usage

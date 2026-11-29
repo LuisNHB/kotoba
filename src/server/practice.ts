@@ -15,7 +15,7 @@ import {
   type Mode,
 } from "../content";
 import { AppError, insist } from "../shared/errors";
-import type { Cursor, LocalTask, PracticeView, Result } from "../shared/types";
+import type { Cursor, PracticeView, Result } from "../shared/types";
 import { requestExternal } from "../providers";
 
 type Active = { active_deck: string | null; active_review: string; epoch: number; mode: Mode };
@@ -36,7 +36,6 @@ type Attempt = {
   epoch: number;
   round: string;
   seq: number;
-  mode: Mode;
   original: string;
   result: string | null;
 };
@@ -154,7 +153,7 @@ function stored(uid: string, id: string) {
 function attemptCursor(row: Attempt): Cursor {
   return { cardId: row.card_id, revision: row.revision, seq: row.seq, epoch: row.epoch, round: row.round };
 }
-function finish(uid: string, id: string, result: Result) {
+function finish(uid: string, id: string, result: Result & { mode: Mode }) {
   return sqlite
     .transaction(() => {
       const row = stored(uid, id);
@@ -180,7 +179,7 @@ function localDay(timeZone: string) {
     throw new AppError("Choose a valid time zone on this device.");
   }
 }
-type Submission = { deckId: string; cursor: Cursor; id: string; answer: string; timeZone: string; skipLocal?: boolean };
+type Submission = { deckId: string; cursor: Cursor; id: string; answer: string; timeZone: string };
 type Grader = (
   uid: string,
   job: {
@@ -198,7 +197,7 @@ export async function submitAnswer(
   submission: Submission,
   grader: Grader = requestExternal,
   signal?: AbortSignal,
-): Promise<Result | LocalTask> {
+): Promise<Result> {
   const { deckId, cursor, id, answer, timeZone } = submission;
   insist(
     typeof answer === "string" && answer.trim().length > 0 && answer.length <= 2000,
@@ -230,8 +229,7 @@ export async function submitAnswer(
         );
         if (prev.result) return { saved: JSON.parse(prev.result) as Result };
       }
-      const { card, mode: accountMode, answers } = currentCard(uid, deckId, cursor);
-      const mode = accountMode === "local" && submission.skipLocal ? "none" : accountMode;
+      const { card, mode, answers } = currentCard(uid, deckId, cursor);
       if (!prev) {
         sqlite
           .prepare("DELETE FROM attempts WHERE user_id=? AND correct IS NULL AND created_at<?")
@@ -271,27 +269,24 @@ export async function submitAnswer(
       }
       const prefs = settings(uid);
       return {
-        mode,
         selected: prefs.selectedConnection,
         system: gradingPrefix(prefs.teaching),
         input: gradeInput(card.english, answers, answer),
-        revision: String(prefs.promptRevision),
       };
     })
     .immediate();
   if (prepared.saved) return prepared.saved;
-  const { mode, system, input, revision } = prepared;
-  if (mode === "local") return { kind: "local", id, system: system!, input: input!, revision: revision! };
+  const { system, input, selected } = prepared;
   const inflight = flights.get(storageId);
   if (inflight) return inflight;
   const run = (async () => {
     const response = await grader(uid, {
       task: "grade",
-      system: system!,
-      input: input!,
+      system,
+      input,
       schema: gradingSchema,
       validate: (v) => validateGrade(v, answer),
-      connectionId: prepared.selected ?? undefined,
+      connectionId: selected ?? undefined,
     });
     signal?.throwIfAborted();
     return finish(uid, storageId, {
@@ -307,12 +302,4 @@ export async function submitAnswer(
   } finally {
     flights.delete(storageId);
   }
-}
-export function finishLocal(uid: string, id: string, value: unknown) {
-  const storageId = uid + ":" + id;
-  const row = stored(uid, storageId);
-  insist(row, "Local grading request not found.", 404);
-  if (row.result) return JSON.parse(row.result) as Result;
-  insist(row.mode === "local", "Local grading request not found.", 404);
-  return finish(uid, storageId, { kind: "result", mode: "local", grade: validateGrade(value, row.original) });
 }

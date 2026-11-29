@@ -11,5 +11,5 @@ export default async function PracticePage({ params }: { params: Promise<{ id: s
   } catch {
     notFound();
   }
-  return <Practice key={id} id={id} owner={user.id} />;
+  return <Practice key={id} id={id} />;
 }

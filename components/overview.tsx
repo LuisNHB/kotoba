@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { BookOpen, Play, Plus, Layers3, LibraryBig, Check } from "lucide-react";
+import { BookOpen, Play, Layers3, LibraryBig, Check } from "lucide-react";
 import type { DeckSummary } from "@/src/shared/types";
 export function Level({ level }: { level: string }) {
   return <span className="level">{level}</span>;
@@ -93,17 +93,9 @@ export function EmptyDecks() {
         <LibraryBig />
       </div>
       <h2>Your deck shelf is empty</h2>
-      <p>Create a deck, import a Deck v1 file, or generate one with a connected model.</p>
       <div className="actions">
-        <Link className="btn primary" href="/decks/new">
-          <Plus size={17} />
-          Create deck
-        </Link>
-        <Link className="btn secondary" href="/decks?import=1">
-          Import JSON
-        </Link>
-        <Link className="btn secondary" href="/decks/generate">
-          Generate deck
+        <Link className="btn primary" href="/decks">
+          Manage decks
         </Link>
       </div>
     </section>

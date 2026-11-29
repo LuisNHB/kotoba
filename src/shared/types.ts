@@ -19,7 +19,6 @@ export type Settings = {
   mode: Mode;
   onboarded: boolean;
   teaching: string;
-  promptRevision: number;
   selectedConnection: string | null;
 };
 export type Cursor = { cardId: string; revision: number; epoch: number; round: string; seq: number };
@@ -33,5 +32,4 @@ export type PracticeView = {
   review: boolean;
   card: { english: string; cursor: Cursor } | null;
 };
-export type Result = { kind: "result"; grade: Grade; references?: Answer[]; switchedTo?: string; mode: Mode };
-export type LocalTask = { kind: "local"; id: string; system: string; input: string; revision: string };
+export type Result = { kind: "result"; grade: Grade; references?: Answer[]; switchedTo?: string; mode?: Mode };

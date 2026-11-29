@@ -1,29 +1,25 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BookCheck, Cloud, Laptop, Moon, Sun } from "lucide-react";
-import Link from "next/link";
+import { BookCheck, Cloud, Moon, Sun } from "lucide-react";
 import type { PublicConnection } from "@/src/providers/types";
+import type { getPlanAvailability } from "@/src/providers/oauth";
 import type { Mode } from "@/src/content/types";
 import { fixedInstructions } from "@/src/content/prompts";
 import { gradingSchema } from "@/src/content/schemas";
-import type { Settings as UserSettings, DeckSummary } from "@/src/shared/types";
+import type { Settings as UserSettings } from "@/src/shared/types";
 import { act, errorText } from "@/src/shared/client";
 import { Connections } from "./connections";
-import { LocalSettings } from "./local-settings";
 import { Decision, InlineError, notify } from "./ui/feedback";
-import { DeckTools } from "./deck-tools";
 export function SettingsPanel({
   initial,
   initialConnections,
   plan,
-  decks,
   outcome,
 }: {
   initial: UserSettings;
   initialConnections: PublicConnection[];
-  plan: { available: boolean; reason: string };
-  decks: DeckSummary[];
+  plan: ReturnType<typeof getPlanAvailability>;
   outcome?: string;
 }) {
   const [user, setUser] = useState(initial),
@@ -54,15 +50,7 @@ export function SettingsPanel({
     },
     [router],
   );
-  const selectLocal = useCallback(() => prefs({ mode: "local" }), [prefs]);
   async function select(mode: Mode) {
-    if (mode === "local") {
-      const local = await (await import("@/src/local")).getLocalStatus(user.id);
-      if (!local.cached || !local.consented || !local.supported) {
-        document.querySelector("#local-model")?.scrollIntoView();
-        return;
-      }
-    }
     if (mode === "external" && !ready.length) {
       document.querySelector("#connections")?.scrollIntoView();
       return;
@@ -94,8 +82,6 @@ export function SettingsPanel({
           {[
             ["grading", "Grading mode"],
             ["connections", "External connections"],
-            ["local-model", "Local model"],
-            ["manage-decks", "Deck management"],
             ["teaching", "Teaching instructions"],
             ["appearance", "Appearance"],
           ].map(([id, name]) => (
@@ -118,7 +104,6 @@ export function SettingsPanel({
                     icon: Cloud,
                     help: "Use your connected provider.",
                   },
-                  { mode: "local", label: "Local AI", icon: Laptop, help: "Grade in this browser." },
                 ] as const
               ).map((m) => (
                 <button
@@ -157,24 +142,9 @@ export function SettingsPanel({
             plan={plan}
             onChange={() => router.refresh()}
           />
-          <LocalSettings owner={user.id} selectMode={selectLocal} />
-          <section id="manage-decks" className="panel setting">
-            <h2>Deck management</h2>
-            <DeckTools />
-            <div className="settings-decks">
-              {decks.map((d) => (
-                <Link key={d.id} href={"/decks/" + d.id}>
-                  {d.name}
-                  <span>
-                    {d.difficulty} · {d.total} sentences
-                  </span>
-                </Link>
-              ))}
-            </div>
-          </section>
           <section className="panel setting" id="teaching">
             <h2>Teaching instructions</h2>
-            <p>These instructions apply to your next AI-graded answer on every device.</p>
+            <p>These instructions guide what the AI accepts and how it explains corrections.</p>
             <label>
               Editable teaching instructions
               <textarea rows={11} maxLength={8000} value={text} onChange={(e) => setText(e.target.value)} />
@@ -188,7 +158,7 @@ export function SettingsPanel({
               </button>
             </div>
             <details>
-              <summary>Fixed output contract</summary>
+              <summary>External grading output contract</summary>
               <p className="prewrap">{fixedInstructions}</p>
               <pre>{JSON.stringify(gradingSchema, null, 2)}</pre>
             </details>

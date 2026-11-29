@@ -9,7 +9,6 @@ export const users = sqliteTable("users", {
   onboarded: integer({ mode: "boolean" }).notNull().default(false),
   theme: text().$type<"light" | "dark">().notNull().default("light"),
   teaching: text(),
-  promptRevision: integer("prompt_revision").notNull().default(1),
   selectedConnection: text("selected_connection"),
   activeDeck: text("active_deck"),
   activeReview: text("active_review").notNull().default(""),

@@ -319,6 +319,10 @@ test("a malformed reply and an invalid quote exhaust bounded repair, then recove
 
 test("authorization state and PKCE are owner/session bound, single use, and denial makes no token request", async (t) => {
   const calls = fakeProvider(t);
+  assert.equal(api.getPlanAvailability("127.0.0.1:3000").available, true);
+  const alternate = api.getPlanAvailability("localhost:3000");
+  assert.equal(alternate.available, false);
+  assert.equal(alternate.setupUrl, "http://127.0.0.1:3000/settings#connections");
   const url = await oauth.startPlan(owner, {});
   assert.equal(url.origin, issuer);
   assert.equal(url.searchParams.get("client_id"), "dynamic_agent_client");

@@ -25,44 +25,22 @@ async function expectStaticResult(page: Page, index: number, original: string, c
   await expect(button(page, correct ? "Next" : "Retry")).toBeFocused();
 }
 
-test("a fresh browser falls back at sign-in without changing the saved Local AI mode", async ({ page, browser }) => {
+test("the localhost alias accepts only same-origin actions", async ({ page }) => {
   const account = await join(page);
-  const saved = await page.request.post(origin + "/api/action", {
-    headers: { origin }, data: { action: "preferences", data: { mode: "local" } },
-  });
-  expect(saved.ok()).toBe(true);
-
-  const device = await browser.newContext();
-  try {
-    const fresh = await device.newPage();
-    const requests: string[] = [];
-    fresh.on("request", (request) => requests.push(request.url()));
-    await fresh.addInitScript(() => {
-      if (navigator.gpu) {
-        navigator.gpu.requestAdapter = () => {
-          document.documentElement.dataset.probedGpu = "yes";
-          return Promise.reject(new Error("Test adapter unavailable"));
-        };
-      }
-    });
-    await signIn(fresh, account);
-    const fallback = /Using No AI on this device/;
-    await expect(fresh.getByText(fallback)).toBeVisible();
-    await fresh.getByRole("link", { name: "Start practice" }).click();
-    await expectPrompt(fresh, 0);
-    const answer = "わかりません。";
-    await field(fresh).fill(answer);
-    await button(fresh, "Submit").click();
-    await expectStaticResult(fresh, 0, answer, false);
-    await expect(fresh.getByRole("alert").filter({ hasText: fallback })).toBeVisible();
-    await fresh.getByRole("link", { name: "Settings", exact: true }).click();
-    await expect(fresh.getByRole("button", { name: /Local AI/ })).toHaveAttribute("aria-pressed", "true");
-    await expect(fresh.locator("#local-model .device-state")).toContainText("Ready to download");
-    await expect(fresh.locator("html")).not.toHaveAttribute("data-probed-gpu", "yes");
-    expect(requests.some((url) => url.includes("/local-runtime/") || url.includes("huggingface.co"))).toBe(false);
-  } finally {
-    await device.close();
+  const alias = new URL(origin);
+  alias.hostname = "localhost";
+  await signIn(page, account, alias.origin);
+  const endpoint = new URL("/api/action", alias).href;
+  const data = { action: "preferences", data: { theme: "dark" } };
+  for (const wrongOrigin of [origin, "http://localhost:3211", "https://localhost:3210", "https://other.example"]) {
+    const blocked = await page.request.post(endpoint, { headers: { origin: wrongOrigin }, data });
+    expect(blocked.status()).toBe(403);
   }
+  expect((await page.request.post(endpoint, { data })).status()).toBe(403);
+  const saved = await page.request.post(endpoint, { headers: { origin: alias.origin }, data });
+  expect(saved.ok()).toBe(true);
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 });
 
 test("Japanese IME, held Enter, cross-device resume and the ten-card 60% original pass", async ({

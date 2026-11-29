@@ -131,7 +131,7 @@ export function validateGrade(value: unknown, original: string): Grade {
 
 // Selectively flag explicit polite predicates in generated text. A plain verb such as
 // 覚ます (or its past 覚ました) shares the bare ます suffix, so that suffix alone is insufficient.
-const explicitPoliteEnding = /(?:です|でした|でしょう|ません(?:でした)?|(?:し|てい|でい|ござい|[\p{Script=Han}][いきぎちにびみり])ま(?:す|した))(?:よね|[かよね])?[。.!?！？]*$/u;
+const explicitPoliteEnding = /(?:です|でした|でしょう|ください|ましょう|ません(?:でした)?|(?:し|てい|でい|あり|やり|ござい|でき|ておき|[\p{Script=Han}][いきぎちにびみりえけげせぜてでねべめれ])ま(?:す|した))(?:よね|[かよね])?[。.!?！？]*$/u;
 
 export function correctGeneratedRegisters(value: unknown): Deck {
   const deck = validateDeck(value);

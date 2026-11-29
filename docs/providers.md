@@ -27,15 +27,16 @@ Supply the assigned client ID. Supply the secret only for a client registered wi
 
 ## Locally hosted open-source flow
 
-For an eligible local open-source deployment, generate a host identifier once using `node -p "'urn:uuid:'+crypto.randomUUID()"` and persist it in the site's configuration. Use these settings:
+For an eligible local open-source deployment, run `npm run setup:chatgpt`. It creates a private `.env.local` with the loopback address, a persistent host ID, and a credential encryption key. It reuses any values for the ID and key already set in `.env` or the shell. Keep the file across restarts. Start Kotoba with the command printed by setup. If you already manage `.env.local`, set these values there:
 
 ```dotenv
 APP_ORIGIN=http://127.0.0.1:3000
 OPENAI_PLAN_LOCAL=true
 OPENAI_PLAN_HOST_ID=
+KOTOBA_ENCRYPTION_KEY=
 ```
 
-Open the site at the exact 127.0.0.1 origin in the learner's browser. The Next.js process on that same machine receives the loopback callback at `/auth/callback`. The owner supplies the generated host identifier. OpenAI dynamically issues the per-account client ID. A hosted multi-user site requires the remote registration described above. [Local authorization instructions](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)
+Generate a host ID once with `node -p "'urn:uuid:'+crypto.randomUUID()"` and keep the same encryption key you already use for provider credentials, or generate one with `openssl rand -base64 32`. Use the exact `127.0.0.1` address for ChatGPT authorization. Practice also works at `localhost` on the same port. Each address has its own browser session. The Next.js process on that machine receives the loopback callback at `/auth/callback`. OpenAI dynamically issues the per-account client ID. A hosted multi-user site requires [OpenAI registration](https://openai.com/form/sign-in-with-chatgpt-interest/). See [OpenAI’s local authorization instructions](https://developers.openai.com/siwc/token-sharing-open-source/sign-in).
 
 The learner starts **Continue with ChatGPT** from their kotoba session and authorizes plan use on OpenAI's website. The server consumes one-time, expiring, session-bound state, exchanges a PKCE code, verifies the signed ID token and nonce, checks inference scopes, fetches visible models and verifies a completed inference. Returning authorization checks the previous client ID and subject. The refresh token stays encrypted on the server. Token refreshes use SQLite leases and replace the rotating token atomically. Disconnect removes local access immediately and attempts remote revocation. If revocation cannot be confirmed, remove access in ChatGPT settings too. [Plan models and streaming](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) · [Session management](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions) · [Manage ChatGPT usage and access](https://chatgpt.com/settings/usage)
 

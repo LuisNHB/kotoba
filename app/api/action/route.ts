@@ -10,7 +10,7 @@ import {
   throttle,
 } from "@/src/server/accounts";
 import { deleteDeck, importDeck, updateDeck, readDeck } from "@/src/server/decks";
-import { finishLocal, openPractice, submitAnswer } from "@/src/server/practice";
+import { openPractice, submitAnswer } from "@/src/server/practice";
 import { errorResponse, providerCall, readBody } from "@/src/server/http";
 import { AppError, insist } from "@/src/shared/errors";
 import { deckDifficulties, validateGeneratedDeck } from "@/src/content";
@@ -40,7 +40,7 @@ const batch = z.object({
   model: key,
 });
 async function dispatch(request: Request) {
-  checkOrigin(request);
+  checkOrigin(request, { loopbackAliases: true });
   const { action, data } = z
     .object({ action: z.string(), data: z.record(z.string(), z.unknown()).default({}) })
     .parse(await readBody(request));
@@ -67,7 +67,7 @@ async function dispatch(request: Request) {
     case "preferences": {
       const patch = z
         .object({
-          mode: z.enum(["none", "external", "local"]).optional(),
+          mode: z.enum(["none", "external"]).optional(),
           theme: z.enum(["light", "dark"]).optional(),
           selectedConnection: key.nullable().optional(),
         })
@@ -110,15 +110,12 @@ async function dispatch(request: Request) {
             id: z.uuid(),
             answer: z.string().max(2000),
             timeZone: z.string().max(100),
-            skipLocal: z.boolean().optional(),
           })
           .parse(data),
         (owner, job) =>
           providerCall(() => provider.requestExternal(owner, { ...job, signal: request.signal })),
         request.signal,
       );
-    case "practice.local":
-      return finishLocal(uid, z.uuid().parse(data.id), data.grade);
     case "provider.add": {
       const args = z
         .object({

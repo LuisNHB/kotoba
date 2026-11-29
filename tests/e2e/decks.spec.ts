@@ -190,11 +190,12 @@ test("two learners own separate starter copies, deletion and appearance preferen
     await signIn(page, account);
     await expect(page.getByRole("heading", { name: "Your deck shelf is empty" })).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-    await expect(page.getByRole("link", { name: "Import JSON" })).toBeVisible();
+    await page.getByRole("link", { name: "Manage decks" }).click();
+    await expect(page.getByRole("button", { name: "Import JSON" })).toBeVisible();
     await page.getByRole("link", { name: "Generate deck" }).click();
     await expect(page).toHaveURL(/\/decks\/generate$/);
     await expect(page.getByRole("button", { name: "Generate deck" })).toBeDisabled();
-    await page.getByRole("navigation").getByRole("link", { name: "Overview" }).click();
+    await page.getByRole("navigation").getByRole("link", { name: "Decks" }).click();
     await page.getByRole("link", { name: "Create deck" }).click();
     await page.getByLabel("Deck name").fill("Fresh start");
     await page.getByLabel("Description").fill("One daily sentence.");

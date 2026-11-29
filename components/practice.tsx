@@ -12,18 +12,16 @@ import {
   XCircle,
 } from "lucide-react";
 import { act, errorText, RequestError } from "@/src/shared/client";
-import type { LocalTask, PracticeView, Result } from "@/src/shared/types";
+import type { PracticeView, Result } from "@/src/shared/types";
 import { annotateAnswer } from "@/src/content/matching";
-import { gradingSchema } from "@/src/content/schemas";
 import { Button } from "./ui/button";
 import { InlineError, notify } from "./ui/feedback";
 
-export function Practice({ id, owner }: { id: string; owner: string }) {
+export function Practice({ id }: { id: string }) {
   const [view, setView] = useState<PracticeView | null>(null),
     [answer, setAnswer] = useState(""),
     [result, setResult] = useState<Result | null>(null),
     [error, setError] = useState(""),
-    [localWarning, setLocalWarning] = useState(""),
     [busy, setBusy] = useState(false),
     [stale, setStale] = useState(false);
   const [focusRevision, setFocusRevision] = useState(0);
@@ -45,7 +43,6 @@ export function Practice({ id, owner }: { id: string; owner: string }) {
       try {
         const state = await act<PracticeView>("practice.open", { id, review }, request.signal);
         setView(state);
-        if (state.mode !== "local") setLocalWarning("");
         if (
           !retain ||
           !state.card ||
@@ -105,46 +102,18 @@ export function Practice({ id, owner }: { id: string; owner: string }) {
     const request = new AbortController();
     controller.current = request;
     try {
-      const local = view.mode === "local" ? await import("@/src/local") : undefined;
-      const unavailable = await local?.localGradingProblem(owner);
-      const submitAnswer = (skipLocal: boolean) =>
-        act<Result | LocalTask>("practice.submit", {
+      const outcome = await act<Result>(
+        "practice.submit",
+        {
           deckId: id,
           cursor,
           id: requestId.current,
           answer,
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-          skipLocal,
-        }, request.signal);
+        },
+        request.signal,
+      );
       request.signal.throwIfAborted();
-      let localProblem = unavailable;
-      const reply = await submitAnswer(!!localProblem);
-      let outcome: Result | LocalTask = reply;
-      if (reply.kind === "local") {
-        const { gradeLocal, LocalUnavailableError } = local ?? await import("@/src/local");
-        const job = {
-          owner,
-          revision: reply.revision,
-          task: "grade" as const,
-          system: reply.system,
-          input: reply.input,
-          schema: gradingSchema,
-          signal: request.signal,
-        };
-        request.signal.throwIfAborted();
-        try {
-          const grade = await gradeLocal(job, answer);
-          request.signal.throwIfAborted();
-          outcome = await act<Result>("practice.local", { id: reply.id, grade }, request.signal);
-        } catch (error) {
-          if (!(error instanceof LocalUnavailableError)) throw error;
-          request.signal.throwIfAborted();
-          localProblem = error.message;
-          outcome = await submitAnswer(true);
-        }
-      }
-      if (outcome.kind !== "result") throw new Error("Practice changed. Reload the current sentence.");
-      setLocalWarning(outcome.mode === "none" && localProblem ? localProblem : "");
       if (outcome.switchedTo)
         notify(`Used ${outcome.switchedTo} as the fallback connection.`, "fallback-" + requestId.current);
       setResult(outcome);
@@ -249,9 +218,6 @@ export function Practice({ id, owner }: { id: string; owner: string }) {
             <h1>{view.card.english}</h1>
           </div>
           <div className="exercise-answer">
-            {localWarning && (
-              <InlineError>{localWarning} Using No AI on this device.</InlineError>
-            )}
             {result ? (
               <>
                 <div className="original-answer" lang="ja">

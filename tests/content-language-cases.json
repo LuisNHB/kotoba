@@ -99,6 +99,33 @@
     "requiredPoints": ["Accept 学んでいます as a faithful natural alternative.", "Give clean success with no feedback."]
   },
   {
+    "english": "This room is quiet.",
+    "references": ["この部屋は静かです。", "この部屋は静かだ。", "この部屋は静か。"],
+    "original": "この部屋は高い",
+    "expected": { "verdict": "retry", "feedback": [
+      { "type": "correction", "quote": "高い", "occurrence": 1, "replacement": "静かです", "explanation": "高い describes height or price. 静か means quiet and describes the noise level of the room." }
+    ] },
+    "requiredPoints": ["Explain what 高い means in contrast with 静か.", "Connect the new word to the English meaning."]
+  },
+  {
+    "english": "I bought bread yesterday.",
+    "references": ["昨日、パンを買いました。"],
+    "original": "昨日、パンを買います。",
+    "expected": { "verdict": "retry", "feedback": [
+      { "type": "correction", "quote": "買います", "occurrence": 1, "replacement": "買いました", "explanation": "昨日 places the purchase in the past, so use the past form 買いました." }
+    ] },
+    "requiredPoints": ["Explain the past tense and connect it to yesterday."]
+  },
+  {
+    "english": "I don't eat fish.",
+    "references": ["魚を食べません。"],
+    "original": "魚を食べます。",
+    "expected": { "verdict": "retry", "feedback": [
+      { "type": "correction", "quote": "食べます", "occurrence": 1, "replacement": "食べません", "explanation": "食べます says that you eat fish. 食べません is the negative form, which expresses “don't eat.”" }
+    ] },
+    "requiredPoints": ["Explain the meaning change from the affirmative to the negative."]
+  },
+  {
     "english": "Thank you very much.",
     "references": ["どうもありがとうございます。"],
     "original": "ありがとうございます。",

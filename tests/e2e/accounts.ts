@@ -29,14 +29,13 @@ export async function join(page: Page) {
   await expect(page.getByRole("heading", { name: "Your practice" })).toBeVisible();
   const noAi = page.getByRole("button", { name: /Continue without AI/ });
   await expect(page.getByRole("link", { name: /Connect an external AI/ })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Download a local model/ })).toBeVisible();
   await noAi.click();
   await expect(noAi).toHaveCount(0);
   return { username, password };
 }
 
-export async function signIn(page: Page, account: { username: string; password: string }) {
-  await page.goto(origin);
+export async function signIn(page: Page, account: { username: string; password: string }, site = origin) {
+  await page.goto(site);
   await page.getByRole("textbox", { name: "Username" }).fill(account.username);
   await page.locator('input[name="password"]').fill(account.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();

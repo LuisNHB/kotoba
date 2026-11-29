@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { BookCheck, Cloud, Laptop } from "lucide-react";
+import { BookCheck, Cloud } from "lucide-react";
 import { act, errorText } from "@/src/shared/client";
 import { InlineError } from "./ui/feedback";
 
@@ -34,11 +34,6 @@ export function Onboarding() {
           <Cloud />
           <strong>Connect an external AI</strong>
           <span>Send the current exercise and teaching instructions to your provider.</span>
-        </Link>
-        <Link href="/settings#local-model">
-          <Laptop />
-          <strong>Download a local model</strong>
-          <span>Grade on this device. Your account saves progress on this site.</span>
         </Link>
       </div>
       <InlineError>{error}</InlineError>

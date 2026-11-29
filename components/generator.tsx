@@ -4,43 +4,28 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Sparkles } from "lucide-react";
 import { type Deck, type Difficulty, deckDifficulties, validateGeneratedDeck } from "@/src/content";
-import type { Settings } from "@/src/shared/types";
 import type { PublicConnection } from "@/src/providers/types";
 import { act, errorText } from "@/src/shared/client";
-import { batchSize, generateBatch } from "@/src/shared/generation";
+import { batchSize } from "@/src/shared/generation";
 import { InlineError, notify } from "./ui/feedback";
-export function Generator({ user, connections }: { user: Settings; connections: PublicConnection[] }) {
-  const [local, setLocal] = useState(false),
-    [status, setStatus] = useState(""),
+export function Generator({ connections }: { connections: PublicConnection[] }) {
+  const [status, setStatus] = useState(""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [value, setValue] = useState("");
   const active = useRef<AbortController | null>(null),
     retry = useRef<{ key: string; deck: Deck; id: string } | null>(null),
     router = useRouter();
-  useEffect(() => {
-    let live = true;
-    void import("@/src/local")
-      .then((m) => m.getLocalStatus(user.id))
-      .then((s) => {
-        if (live) setLocal(s.cached && s.consented && s.supported);
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-      active.current?.abort();
-    };
-  }, [user.id]);
+  useEffect(() => () => active.current?.abort(), []);
   const choices = connections
     .filter((c) => c.enabled && c.status === "ready")
     .flatMap((c) =>
       c.modelChoices.map((m) => ({ value: JSON.stringify([c.id, m.id]), label: c.name + " · " + m.label })),
     );
-  if (local) choices.push({ value: "local", label: "Qwen3 4B Instruct · This device" });
   const selected = value || choices[0]?.value || "";
   async function generate(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (active.current) return;
+    if (active.current || !selected) return;
     const fields = new FormData(e.currentTarget),
       topic = String(fields.get("topic")),
       difficulty = fields.get("difficulty") as Difficulty,
@@ -55,42 +40,23 @@ export function Generator({ user, connections }: { user: Settings; connections: 
       if (!saved) {
         let aggregate: Deck | undefined;
         const switched = new Set<string>();
+        const [connectionId, model] = JSON.parse(selected) as [string, string];
         for (let start = 0; start < count; start += batchSize) {
           controller.signal.throwIfAborted();
-          setStatus(
-            `Writing and checking sentences ${start + 1}–${Math.min(start + batchSize, count)} of ${count}…`,
+          setStatus(`Writing and checking sentences ${start + 1}–${Math.min(start + batchSize, count)} of ${count}…`);
+          const { deck, switchedTo } = await act<{ deck: Deck; switchedTo?: string }>(
+            "generate.batch",
+            {
+              topic,
+              difficulty,
+              count: Math.min(batchSize, count - start),
+              previous: aggregate?.cards.map((c) => c.english) ?? [],
+              connectionId,
+              model,
+            },
+            controller.signal,
           );
-          const spec = {
-            topic,
-            difficulty,
-            count: Math.min(batchSize, count - start),
-            previous: aggregate?.cards.map((c) => c.english) ?? [],
-          };
-          let deck: Deck;
-          if (selected === "local") {
-            const { runLocal } = await import("@/src/local");
-            deck = await generateBatch(spec, async (job, validate) => {
-              controller.signal.throwIfAborted();
-              return validate(
-                await runLocal({
-                  ...job,
-                  owner: user.id,
-                  revision: "deck-v1",
-                  signal: controller.signal,
-                  maxTokens: job.task === "generate" ? 2500 : 650,
-                }),
-              );
-            });
-          } else {
-            const [connectionId, model] = JSON.parse(selected) as [string, string];
-            const reply = await act<{ deck: Deck; switchedTo?: string }>(
-              "generate.batch",
-              { ...spec, connectionId, model },
-              controller.signal,
-            );
-            deck = reply.deck;
-            if (reply.switchedTo) switched.add(reply.switchedTo);
-          }
+          if (switchedTo) switched.add(switchedTo);
           aggregate = aggregate ? { ...aggregate, cards: [...aggregate.cards, ...deck.cards] } : deck;
         }
         if (switched.size) notify("Used " + [...switched].join(", ") + " as fallback.", "generate-fallback");
@@ -169,8 +135,8 @@ export function Generator({ user, connections }: { user: Settings; connections: 
         </label>
         {!choices.length ? (
           <p className="help">
-            Connect a provider or install a local model in{" "}
-            <Link className="textbtn" href="/settings">
+            Connect a provider in{" "}
+            <Link className="textbtn" href="/settings#connections">
               Settings
             </Link>{" "}
             to generate a deck.

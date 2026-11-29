@@ -74,14 +74,10 @@ export async function generateBatch(spec: BatchSpec, model: GenerateModel): Prom
       validateGenerationReview(review, spec.count);
       return deck;
     } catch (error) {
-      if (
-        attempt === 1 ||
-        !(error instanceof ContentError || (error instanceof Error && error.name === "InvalidLocalOutput"))
-      )
-        throw error;
+      if (attempt === 1 || !(error instanceof ContentError)) throw error;
       repair = {
         previousOutput: deck,
-        problem: error instanceof Error ? error.message.slice(0, 1000) : "Produce a valid deck.",
+        problem: error.message.slice(0, 1000),
       };
     }
   }

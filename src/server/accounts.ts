@@ -92,7 +92,6 @@ export function settings(uid: string): Settings {
       theme: users.theme,
       onboarded: users.onboarded,
       teaching: users.teaching,
-      promptRevision: users.promptRevision,
       selectedConnection: users.selectedConnection,
     })
     .from(users)
@@ -106,7 +105,7 @@ export function changePreferences(
   patch: Partial<Pick<Settings, "mode" | "theme" | "selectedConnection">>,
 ) {
   if (patch.mode !== undefined)
-    insist(["none", "local", "external"].includes(patch.mode), "Choose a valid grading mode.");
+    insist(patch.mode === "none" || patch.mode === "external", "Choose a valid grading mode.");
   if (patch.theme !== undefined) insist(["light", "dark"].includes(patch.theme), "Choose a valid theme.");
   if (patch.selectedConnection)
     insist(
@@ -141,7 +140,7 @@ export function saveTeaching(uid: string, value: string | null) {
     "Enter teaching instructions of up to 8,000 characters.",
   );
   db.update(users)
-    .set({ teaching: value, promptRevision: sql`${users.promptRevision}+1`, epoch: sql`${users.epoch}+1` })
+    .set({ teaching: value, epoch: sql`${users.epoch}+1` })
     .where(eq(users.id, uid))
     .run();
 }

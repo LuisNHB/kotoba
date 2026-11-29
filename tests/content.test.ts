@@ -123,7 +123,7 @@ test("fresh exercises keep independent original text and reuse the exact same in
 });
 
 test("every reviewed Japanese example has a conforming verdict, linked edits and nonempty review criteria", () => {
-  assert.equal(cases.length, 12);
+  assert.equal(cases.length, 15);
   for (const item of cases) {
     const grade = validateGrade(item.expected, item.original);
     assert.equal(grade.verdict, item.expected.verdict);
@@ -180,7 +180,7 @@ test("generated register tags match explicit polite predicates while authored ta
   const spec = { difficulty: "N5" as const, count: 1 };
   const deck = { ...starterDeck, cards: [{ english: "I write with a pen.", answers: [{ text: "ペンで書きます。", register: "neutral", tip: null }] }] };
   assert.deepEqual(validateDeck(deck), deck);
-  for (const text of ["ペンで書きます。", "これは私の本です。", "学校にいませんでした。", "今、勉強しています。"]) {
+  for (const text of ["ペンで書きます。", "これは私の本です。", "学校にいませんでした。", "今、勉強しています。", "授業を始めました。", "窓を開けてください。", "机にノートがあります。", "宿題をやります。", "いっしょに行きましょう。"]) {
     deck.cards[0].answers[0].text = text;
     assert.throws(() => validateGeneratedDeck(deck, spec), failsAt("/cards/0/answers/0/register"));
   }

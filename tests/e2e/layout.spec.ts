@@ -18,11 +18,19 @@ test("dark narrow-screen controls and feedback reflow when the usable viewport s
   await page.screenshot({ path: info.outputPath("narrow-overview.png"), fullPage: true });
   const nav = page.getByRole("navigation", { name: "Main navigation" });
   await nav.getByRole("link", { name: "Settings" }).click();
+  const grading = page.locator("#grading").getByRole("button");
+  await expect(grading).toHaveText([/No AI/, /External AI/]);
+  await expect(page.getByRole("heading", { name: "Deck management" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Create deck" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Import JSON" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Generate deck" })).toHaveCount(0);
   await expect(page.getByLabel("Editable teaching instructions")).toBeEditable();
-  await page.getByText("Fixed output contract", { exact: true }).click();
+  await page.getByText("External grading output contract", { exact: true }).click();
   await expect(page.getByText(/Grade one English-to-Japanese translation\./)).toBeVisible();
   await fitsViewport(page);
   await nav.getByRole("link", { name: "Decks" }).click();
+  await expect(page.getByRole("button", { name: "Import JSON" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Generate deck" })).toBeVisible();
   await page.getByRole("link", { name: "Create deck" }).click();
   const english =
     "Every Wednesday after school, my older sister and I read Japanese books together in a quiet room at the library.";

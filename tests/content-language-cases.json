@@ -1,0 +1,108 @@
+[
+  {
+    "english": "This is my book.",
+    "references": ["これは私の本です。"],
+    "original": "これは私の本",
+    "expected": { "verdict": "correct", "feedback": [
+      { "type": "tip", "quote": "本", "occurrence": 1, "replacement": "本です", "explanation": "Ending on 本 is natural in casual conversation. 本です makes the sentence polite." }
+    ] },
+    "requiredPoints": ["Accept the bare noun as casual speech.", "Offer 本です as a polite ending."]
+  },
+  {
+    "english": "I drink water.",
+    "references": ["水を飲みます。"],
+    "original": "みずをのむ",
+    "expected": { "verdict": "retry", "feedback": [
+      { "type": "correction", "quote": "みずをのむ", "occurrence": 1, "replacement": "水を飲む", "explanation": "Write 水 for water and 飲む for drink. Both words normally use these kanji here." }
+    ] },
+    "requiredPoints": ["Show 水 and 飲む.", "Explain the conventional written forms. The casual ending itself is acceptable."]
+  },
+  {
+    "english": "This book is interesting.",
+    "references": ["この本は面白いです。"],
+    "original": "この本は面白いだ",
+    "expected": { "verdict": "retry", "feedback": [
+      { "type": "correction", "quote": "だ", "occurrence": 1, "replacement": "", "explanation": "Drop だ after the い-adjective 面白い. For a polite ending, use 面白いです." }
+    ] },
+    "requiredPoints": ["Remove だ after 面白い.", "Offer 面白いです for polite speech."]
+  },
+  {
+    "english": "I study at school.",
+    "references": ["学校で勉強します。"],
+    "original": "私は学校に勉強する",
+    "expected": { "verdict": "retry", "feedback": [
+      { "type": "correction", "quote": "に", "occurrence": 1, "replacement": "で", "explanation": "Use 学校で to mark where the studying takes place." }
+    ] },
+    "requiredPoints": ["Change に to で after 学校.", "Explain the location of the action."]
+  },
+  {
+    "english": "I read a book every day.",
+    "references": ["毎日、本を読みます。"],
+    "original": "私は毎日に本をよむ",
+    "expected": { "verdict": "retry", "feedback": [
+      { "type": "correction", "quote": "に", "occurrence": 1, "replacement": "", "explanation": "Drop に after 毎日. In this sentence 毎日 already means every day on its own." },
+      { "type": "correction", "quote": "よむ", "occurrence": 1, "replacement": "読む", "explanation": "Write 読む for the verb meaning to read." }
+    ] },
+    "requiredPoints": ["Remove に after 毎日 in this sentence.", "Use 読む.", "Link each fix to its own part of the sentence."]
+  },
+  {
+    "english": "I eat ramen.",
+    "references": ["ラーメンを食べます。"],
+    "original": "私は食べるラーメンを",
+    "expected": { "verdict": "retry", "feedback": [
+      { "type": "correction", "quote": "食べるラーメンを", "occurrence": 1, "replacement": "ラーメンを食べる", "explanation": "Put the object ラーメンを before 食べる for the ordinary written statement." }
+    ] },
+    "requiredPoints": ["Put ラーメンを before 食べる.", "Describe the neutral written order while allowing conversational variation."]
+  },
+  {
+    "english": "This room is small.",
+    "references": ["この部屋は小さいです。"],
+    "original": "このへやはちさい",
+    "expected": { "verdict": "retry", "feedback": [
+      { "type": "correction", "quote": "へや", "occurrence": 1, "replacement": "部屋", "explanation": "Write 部屋 for room in ordinary Japanese." },
+      { "type": "correction", "quote": "ちさい", "occurrence": 1, "replacement": "小さい", "explanation": "Write 小さい for small. It is read ちいさい, with an extra い after ち." }
+    ] },
+    "requiredPoints": ["Use 部屋.", "Use 小さい.", "Explain ちいさい and its missing い."]
+  },
+  {
+    "english": "This room is quiet.",
+    "references": ["この部屋は静かです。"],
+    "original": "この部屋は静か本だ",
+    "expected": { "verdict": "retry", "feedback": [
+      { "type": "correction", "quote": "静か本だ", "occurrence": 1, "replacement": "静かです", "explanation": "Use この部屋は静かです. 本 means book and introduces a different meaning here." }
+    ] },
+    "requiredPoints": ["Remove 本 to preserve the meaning.", "Offer この部屋は静かです.", "Avoid proposing 静かな本."]
+  },
+  {
+    "english": "This is a quiet room.",
+    "references": ["これは静かな部屋です。"],
+    "original": "これは静か部屋です",
+    "expected": { "verdict": "retry", "feedback": [
+      { "type": "correction", "quote": "静か", "occurrence": 1, "replacement": "静かな", "explanation": "Use 静かな部屋. 静か takes な when it directly describes the noun 部屋." }
+    ] },
+    "requiredPoints": ["Insert な between 静か and 部屋.", "Explain the attributive use."]
+  },
+  {
+    "english": "My younger sister is physically stronger than I am.",
+    "references": ["妹は私より力が強いです。"],
+    "original": "私より妹の力があります",
+    "expected": { "verdict": "retry", "feedback": [
+      { "type": "correction", "quote": "私より妹の力があります", "occurrence": 1, "replacement": "妹は私より力が強いです", "explanation": "Use 力が強い to compare physical strength. 妹は names your sister as the topic and 私より gives the point of comparison." }
+    ] },
+    "requiredPoints": ["Give a natural comparison such as 妹は私より力が強いです.", "Allow valid より comparisons with or without の方."]
+  },
+  {
+    "english": "I study Japanese every day.",
+    "references": ["毎日、日本語を勉強します。"],
+    "original": "毎日、日本語を学んでいます。",
+    "expected": { "verdict": "correct", "feedback": [] },
+    "requiredPoints": ["Accept 学んでいます as a faithful natural alternative.", "Give clean success with no feedback."]
+  },
+  {
+    "english": "Thank you very much.",
+    "references": ["どうもありがとうございます。"],
+    "original": "ありがとうございます。",
+    "expected": { "verdict": "correct", "feedback": [] },
+    "requiredPoints": ["Accept the conventional kana spelling.", "Give clean success with no feedback."]
+  }
+]

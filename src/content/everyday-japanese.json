@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "name": "Everyday Japanese",
+  "difficulty": "N5",
+  "description": "Ten short sentences about school, home, and daily routines.",
+  "cards": [
+    {
+      "english": "I drink water every morning.",
+      "answers": [
+        { "text": "毎朝、水を飲みます。", "register": "polite", "tip": null },
+        { "text": "毎朝水を飲みます。", "register": "polite", "tip": null },
+        { "text": "私は毎朝水を飲みます。", "register": "polite", "tip": null },
+        { "text": "毎朝、水を飲む。", "register": "plain", "tip": "飲む is casual. 飲みます makes the same sentence polite." },
+        { "text": "毎朝水を飲む。", "register": "plain", "tip": "飲む is casual. 飲みます makes the same sentence polite." }
+      ]
+    },
+    {
+      "english": "This is my book.",
+      "answers": [
+        { "text": "これは私の本です。", "register": "polite", "tip": null },
+        { "text": "これは僕の本です。", "register": "polite", "tip": null },
+        { "text": "これは私の本だ。", "register": "plain", "tip": "本だ is casual. Use 本です for a polite ending." },
+        { "text": "これは私の本。", "register": "plain", "tip": "Ending on 本 sounds natural in casual conversation. 本です makes it polite." }
+      ]
+    },
+    {
+      "english": "I read a book every day.",
+      "answers": [
+        { "text": "毎日、本を読みます。", "register": "polite", "tip": null },
+        { "text": "毎日本を読みます。", "register": "polite", "tip": null },
+        { "text": "本を毎日読みます。", "register": "polite", "tip": null },
+        { "text": "私は毎日本を読みます。", "register": "polite", "tip": null },
+        { "text": "毎日、本を読む。", "register": "plain", "tip": "読む is casual. 読みます is polite." },
+        { "text": "毎日本を読む。", "register": "plain", "tip": "読む is casual. 読みます is polite." }
+      ]
+    },
+    {
+      "english": "I study at school.",
+      "answers": [
+        { "text": "学校で勉強します。", "register": "polite", "tip": null },
+        { "text": "私は学校で勉強します。", "register": "polite", "tip": null },
+        { "text": "学校で勉強をします。", "register": "polite", "tip": null },
+        { "text": "学校で勉強する。", "register": "plain", "tip": "勉強する is casual. Use 勉強します in polite conversation." },
+        { "text": "私は学校で勉強する。", "register": "plain", "tip": "勉強する is casual. Use 勉強します in polite conversation." }
+      ]
+    },
+    {
+      "english": "This room is quiet.",
+      "answers": [
+        { "text": "この部屋は静かです。", "register": "polite", "tip": null },
+        { "text": "この部屋は静かだ。", "register": "plain", "tip": "静かだ is casual. 静かです is polite." },
+        { "text": "この部屋は静か。", "register": "plain", "tip": "Ending on 静か works in casual conversation. Add です to make it polite." }
+      ]
+    },
+    {
+      "english": "This bag is small.",
+      "answers": [
+        { "text": "このかばんは小さいです。", "register": "polite", "tip": null },
+        { "text": "このカバンは小さいです。", "register": "polite", "tip": null },
+        { "text": "この鞄は小さいです。", "register": "polite", "tip": null },
+        { "text": "このバッグは小さいです。", "register": "polite", "tip": null },
+        { "text": "このかばんは小さい。", "register": "plain", "tip": "小さい can end a casual sentence. 小さいです is polite." }
+      ]
+    },
+    {
+      "english": "I go to school by bus.",
+      "answers": [
+        { "text": "バスで学校に行きます。", "register": "polite", "tip": null },
+        { "text": "バスで学校へ行きます。", "register": "polite", "tip": null },
+        { "text": "バスで通学します。", "register": "polite", "tip": null },
+        { "text": "バスで学校に通います。", "register": "polite", "tip": null },
+        { "text": "バスで学校に行く。", "register": "plain", "tip": "行く is casual. 行きます makes it polite." }
+      ]
+    },
+    {
+      "english": "I eat apples.",
+      "answers": [
+        { "text": "りんごを食べます。", "register": "polite", "tip": null },
+        { "text": "リンゴを食べます。", "register": "polite", "tip": null },
+        { "text": "林檎を食べます。", "register": "polite", "tip": null },
+        { "text": "私はりんごを食べます。", "register": "polite", "tip": null },
+        { "text": "りんごを食べる。", "register": "plain", "tip": "食べる is casual. 食べます is polite." }
+      ]
+    },
+    {
+      "english": "I bought bread yesterday.",
+      "answers": [
+        { "text": "昨日、パンを買いました。", "register": "polite", "tip": null },
+        { "text": "昨日パンを買いました。", "register": "polite", "tip": null },
+        { "text": "私は昨日パンを買いました。", "register": "polite", "tip": null },
+        { "text": "昨日、パンを買った。", "register": "plain", "tip": "買った is casual past tense. 買いました is the polite past tense." },
+        { "text": "昨日パンを買った。", "register": "plain", "tip": "買った is casual past tense. 買いました is the polite past tense." }
+      ]
+    },
+    {
+      "english": "It is eight o’clock now.",
+      "answers": [
+        { "text": "今は八時です。", "register": "polite", "tip": null },
+        { "text": "今、八時です。", "register": "polite", "tip": null },
+        { "text": "今八時です。", "register": "polite", "tip": null },
+        { "text": "今は8時です。", "register": "polite", "tip": null },
+        { "text": "今は８時です。", "register": "polite", "tip": null },
+        { "text": "今は八時だ。", "register": "plain", "tip": "八時だ is casual. 八時です is polite." }
+      ]
+    }
+  ]
+}

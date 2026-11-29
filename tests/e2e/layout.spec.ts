@@ -1,0 +1,62 @@
+import { expect, test, type Page } from "@playwright/test";
+import { join } from "./accounts";
+
+async function fitsViewport(page: Page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    await page.evaluate(() => window.innerWidth),
+  );
+}
+
+test("dark narrow-screen controls and feedback reflow when the usable viewport shrinks", async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await join(page);
+  await page.getByRole("button", { name: "Toggle light or dark theme" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await fitsViewport(page);
+  await page.screenshot({ path: info.outputPath("narrow-overview.png"), fullPage: true });
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  await nav.getByRole("link", { name: "Settings" }).click();
+  await expect(page.getByLabel("Editable teaching instructions")).toBeEditable();
+  await page.getByText("Fixed output contract", { exact: true }).click();
+  await expect(page.getByText(/Grade one English-to-Japanese translation\./)).toBeVisible();
+  await fitsViewport(page);
+  await nav.getByRole("link", { name: "Decks" }).click();
+  await page.getByRole("link", { name: "Create deck" }).click();
+  const english =
+    "Every Wednesday after school, my older sister and I read Japanese books together in a quiet room at the library.";
+  const japanese = "毎週水曜日の放課後、姉と私は図書館の静かな部屋で一緒に日本語の本を読みます。";
+  await page.getByLabel("Deck name").fill("At the library");
+  await page.getByLabel("Description").fill("A weekly reading habit.");
+  await page.getByLabel("English sentence").fill(english);
+  await page.getByLabel("Japanese answer 1").fill(japanese);
+  await fitsViewport(page);
+  await page.getByRole("button", { name: "Save deck" }).click();
+  await page.getByRole("link", { name: "Practise" }).click();
+  const input = page.getByRole("textbox", { name: "Japanese translation" });
+  await expect(input).toBeFocused();
+  await page.screenshot({ path: info.outputPath("narrow-practice.png") });
+  // Simulate the smaller content viewport an on-screen keyboard leaves available.
+  await page.setViewportSize({ width: 320, height: 350 });
+  const wrong = "毎週月曜日の放課後、姉と私は図書館の静かな部屋で一緒に日本語の本を読みます。";
+  await input.fill(wrong);
+  await fitsViewport(page);
+  await page.getByRole("button", { name: "Submit" }).click();
+  await expect(page.getByRole("heading", { name: english })).toBeVisible();
+  await expect(page.locator(".original-answer")).toHaveText(wrong);
+  await expect(page.getByRole("heading", { name: "Accepted answers" })).toBeVisible();
+  await fitsViewport(page);
+  await page.screenshot({ path: info.outputPath("narrow-result.png"), fullPage: true });
+  const retry = page.getByRole("button", { name: "Retry" });
+  await retry.scrollIntoViewIfNeeded();
+  await expect(retry).toBeInViewport({ ratio: 1 });
+  await retry.click();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("");
+  await expect(page.getByRole("heading", { name: "Accepted answers" })).toHaveCount(0);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await nav.getByRole("link", { name: "Progress" }).click();
+  await expect(page.getByText("First-try accuracy", { exact: true })).toBeVisible();
+  await fitsViewport(page);
+});

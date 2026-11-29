@@ -1,0 +1,61 @@
+import { AppError, insist } from "../shared/errors";
+import { ContentError } from "../content";
+import { ZodError } from "zod";
+export async function readBody(request: Request) {
+  insist(
+    request.headers.get("content-type")?.split(";")[0] === "application/json",
+    "Send a JSON object.",
+    415,
+  );
+  const limit = 2 * 1024 * 1024;
+  insist(Number(request.headers.get("content-length") || 0) <= limit, "This file is larger than 2 MiB.", 413);
+  const reader = request.body?.getReader();
+  insist(reader, "Request data is missing.");
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > limit) {
+      await reader.cancel();
+      throw new AppError("This file is larger than 2 MiB.", 413);
+    }
+    chunks.push(value);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+  } catch {
+    throw new AppError("The file contains invalid JSON.");
+  }
+}
+export function errorResponse(e: unknown) {
+  const known = e instanceof AppError || e instanceof ContentError || e instanceof ZodError;
+  const message =
+    e instanceof ZodError
+      ? "Invalid " + (e.issues[0]?.path.join(".") || "request") + ". Check the supplied value."
+      : known
+        ? e.message
+        : "The request could not be completed. Please try again.";
+  return Response.json(
+    { error: message },
+    {
+      status: e instanceof AppError ? e.status : known ? 400 : 500,
+      headers: { "Cache-Control": "no-store" },
+    },
+  );
+}
+export async function providerCall<T>(call: () => Promise<T>) {
+  try {
+    return await call();
+  } catch (e) {
+    if (e instanceof AppError || e instanceof ContentError) throw e;
+    // Public adapter errors only contain fixed application messages.
+    throw new AppError(
+      e instanceof Error && e.name === "ProviderError"
+        ? e.message
+        : "The AI connection is unavailable. Check its credentials and model, or try another grading mode.",
+      503,
+    );
+  }
+}

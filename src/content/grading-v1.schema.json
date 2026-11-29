@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "kotoba Grading v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["verdict", "feedback"],
+  "properties": {
+    "verdict": { "type": "string", "enum": ["correct", "retry"] },
+    "feedback": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "quote", "occurrence", "replacement", "explanation"],
+        "properties": {
+          "type": { "type": "string", "enum": ["correction", "tip"] },
+          "quote": { "type": ["string", "null"], "minLength": 1 },
+          "occurrence": { "type": ["integer", "null"], "minimum": 1 },
+          "replacement": { "type": ["string", "null"] },
+          "explanation": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

@@ -38,6 +38,30 @@
   --danger: #f1a197;
   --shadow: none;
 }
+@media (prefers-reduced-motion: no-preference) {
+  :root.theme-reveal::view-transition {
+    pointer-events: none;
+  }
+  :root.theme-reveal::view-transition-group(root),
+  :root.theme-reveal::view-transition-old(root) {
+    animation: none;
+  }
+  :root.theme-reveal::view-transition-old(root),
+  :root.theme-reveal::view-transition-new(root) {
+    mix-blend-mode: normal;
+  }
+  :root.theme-reveal::view-transition-new(root) {
+    animation: reveal-theme 760ms cubic-bezier(0.42, 0, 0.32, 1) both;
+  }
+  @keyframes reveal-theme {
+    from {
+      clip-path: circle(0 at var(--theme-reveal-origin));
+    }
+    to {
+      clip-path: circle(var(--theme-reveal-radius) at var(--theme-reveal-origin));
+    }
+  }
+}
 * {
   box-sizing: border-box;
 }

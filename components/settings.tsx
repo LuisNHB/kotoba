@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { BookCheck, Cloud, Moon, Sun } from "lucide-react";
 import type { PublicConnection } from "@/src/providers/types";
@@ -8,6 +8,7 @@ import type { Mode } from "@/src/content/types";
 import { fixedInstructions } from "@/src/content/prompts";
 import { gradingSchema } from "@/src/content/schemas";
 import type { Settings as UserSettings } from "@/src/shared/types";
+import { changeTheme, getTheme, subscribeToTheme } from "@/src/shared/appearance";
 import { act, errorText } from "@/src/shared/client";
 import { Connections } from "./connections";
 import { Decision, InlineError, notify } from "./ui/feedback";
@@ -29,6 +30,7 @@ export function SettingsPanel({
     [reset, setReset] = useState(false),
     [saving, setSaving] = useState(false);
   const router = useRouter();
+  const theme = useSyncExternalStore(subscribeToTheme, getTheme, () => initial.theme);
   const ready = connections.filter((c) => c.enabled && c.status === "ready");
   useEffect(() => {
     const messages: Record<string, string> = {
@@ -45,11 +47,18 @@ export function SettingsPanel({
       setError("");
       const next = await act<UserSettings>("preferences", patch);
       setUser(next);
-      document.documentElement.dataset.theme = next.theme;
       router.refresh();
     },
     [router],
   );
+  async function selectTheme(next: UserSettings["theme"], button: HTMLButtonElement) {
+    setError("");
+    try {
+      if (await changeTheme(button, true, next)) router.refresh();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
   async function select(mode: Mode) {
     if (mode === "external" && !ready.length) {
       document.querySelector("#connections")?.scrollIntoView();
@@ -169,9 +178,9 @@ export function SettingsPanel({
               {(["light", "dark"] as const).map((t) => (
                 <button
                   key={t}
-                  aria-pressed={user.theme === t}
+                  aria-pressed={theme === t}
                   className="btn secondary"
-                  onClick={() => prefs({ theme: t }).catch((e) => setError(errorText(e)))}
+                  onClick={(event) => selectTheme(t, event.currentTarget)}
                 >
                   {t === "light" ? <Sun /> : <Moon />}
                   {t === "light" ? "Light" : "Dark"}

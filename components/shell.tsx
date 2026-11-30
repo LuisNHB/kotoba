@@ -1,9 +1,10 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, type MouseEvent } from "react";
 import { Sun, Moon, LogOut, LockKeyhole } from "lucide-react";
 import { Wordmark } from "./brand";
+import { changeTheme } from "@/src/shared/appearance";
 import { act, errorText } from "@/src/shared/client";
 import type { Settings } from "@/src/shared/types";
 import { notify } from "./ui/feedback";
@@ -19,13 +20,10 @@ export function SiteHeader({ user }: { user: Settings | null }) {
     channel.onmessage = () => location.reload();
     return () => channel.close();
   }, [accountId]);
-  async function theme() {
-    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  async function theme(event: MouseEvent<HTMLButtonElement>) {
     try {
-      if (user) await act("preferences", { theme: next });
-      else localStorage.setItem("kotoba-appearance", next);
-      document.documentElement.dataset.theme = next;
-      router.refresh();
+      const changed = await changeTheme(event.currentTarget, !!user);
+      if (changed && user) router.refresh();
     } catch (e) {
       notify(errorText(e));
     }

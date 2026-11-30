@@ -9,7 +9,7 @@ import { Notifications } from "@/components/ui/feedback";
 
 export const metadata: Metadata = {
   title: { default: "kotoba · Japanese practice", template: "%s · kotoba" },
-  description: "A private space to practise English-to-Japanese translation.",
+  description: "A private space to practice English-to-Japanese translation.",
   robots: { index: false, follow: false },
 };
 export const viewport: Viewport = {

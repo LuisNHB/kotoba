@@ -14,6 +14,9 @@ test("dark narrow-screen controls and feedback reflow when the usable viewport s
   await join(page);
   await page.getByRole("button", { name: "Toggle light or dark theme" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(25, 25, 29)");
+  await expect(page.getByRole("banner")).toHaveCSS("background-color", "rgb(32, 32, 36)");
+  await expect(page.locator(".feature")).toHaveCSS("background-color", "rgb(32, 32, 36)");
   await fitsViewport(page);
   await page.screenshot({ path: info.outputPath("narrow-overview.png"), fullPage: true });
   const nav = page.getByRole("navigation", { name: "Main navigation" });
@@ -24,7 +27,9 @@ test("dark narrow-screen controls and feedback reflow when the usable viewport s
   await expect(page.getByRole("link", { name: "Create deck" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Import JSON" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Generate deck" })).toHaveCount(0);
-  await expect(page.getByLabel("Editable teaching instructions")).toBeEditable();
+  const instructions = page.getByLabel("Editable teaching instructions");
+  await expect(instructions).toBeEditable();
+  await expect(instructions).toHaveCSS("background-color", "rgb(36, 36, 40)");
   await page.getByText("External grading output contract", { exact: true }).click();
   await expect(page.getByText(/Grade one English-to-Japanese translation\./)).toBeVisible();
   await fitsViewport(page);
@@ -41,7 +46,7 @@ test("dark narrow-screen controls and feedback reflow when the usable viewport s
   await page.getByLabel("Japanese answer 1").fill(japanese);
   await fitsViewport(page);
   await page.getByRole("button", { name: "Save deck" }).click();
-  await page.getByRole("link", { name: "Practise" }).click();
+  await page.getByRole("link", { name: "Practice", exact: true }).click();
   const input = page.getByRole("textbox", { name: "Japanese translation" });
   await expect(input).toBeFocused();
   await page.screenshot({ path: info.outputPath("narrow-practice.png") });
@@ -53,7 +58,8 @@ test("dark narrow-screen controls and feedback reflow when the usable viewport s
   await page.getByRole("button", { name: "Submit" }).click();
   await expect(page.getByRole("heading", { name: english })).toBeVisible();
   await expect(page.locator(".original-answer")).toHaveText(wrong);
-  await expect(page.getByRole("heading", { name: "Accepted answers" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /^False$/ })).toBeVisible();
+  await expect(page.getByText(japanese, { exact: true })).toHaveCount(0);
   await fitsViewport(page);
   await page.screenshot({ path: info.outputPath("narrow-result.png"), fullPage: true });
   const retry = page.getByRole("button", { name: "Retry" });

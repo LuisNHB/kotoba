@@ -1,8 +1,8 @@
 import Ajv2020 from "ajv/dist/2020.js";
 import type { ErrorObject, ValidateFunction } from "ajv";
-import { findAnchor, normalizeAnswer } from "./matching";
+import { containsReference, findAnchor, normalizeAnswer, normalizeFeedbackText } from "./matching";
 import { deckSchema, gradingSchema, generationReviewSchema } from "./schemas";
-import type { Deck, Difficulty, GenerationReview, Grade } from "./types";
+import type { Answer, Deck, Difficulty, GenerationReview, Grade } from "./types";
 
 const ajv = new Ajv2020({ ownProperties: true });
 const deckShape = ajv.compile<Deck>(deckSchema);
@@ -100,9 +100,10 @@ export function validateDeck(value: unknown): Deck {
   return deck;
 }
 
-export function validateGrade(value: unknown, original: string): Grade {
+export function validateGrade(value: unknown, original: string, answers: readonly Answer[] = []): Grade {
   const grade = validated(gradeShape, value);
   if (grade.feedback.length > contentLimits.feedbackItems) throw new ContentError("/feedback", "Too many feedback items.");
+  const originalText = normalizeFeedbackText(original);
   grade.feedback.forEach((item, i) => {
     const path = `/feedback/${i}`;
     nonblank(item.explanation, `${path}/explanation`, contentLimits.explanation);
@@ -110,7 +111,10 @@ export function validateGrade(value: unknown, original: string): Grade {
       throw new ContentError(`${path}/explanation`, "Explain the change in English.");
     }
     if ((item.quote === null) !== (item.occurrence === null)) {
-      throw new ContentError(`${path}/occurrence`, "A quoted substring needs an occurrence. A sentence-wide note uses null for both fields.");
+      throw new ContentError(`${path}/occurrence`, "A quoted substring needs an occurrence. An unanchored tip uses null for both fields.");
+    }
+    if (item.quote === null && (grade.verdict === "retry" || item.replacement !== null)) {
+      throw new ContentError(`${path}/quote`, "Anchor the feedback to the part of the answer it addresses.");
     }
     if (item.quote !== null && item.occurrence !== null && findAnchor(original, item.quote, item.occurrence) < 0) {
       throw new ContentError(`${path}/quote`, "The quoted occurrence is missing from the original answer.");
@@ -120,6 +124,15 @@ export function validateGrade(value: unknown, original: string): Grade {
     }
     if (item.type === "correction" && item.quote !== null && item.quote === item.replacement) {
       throw new ContentError(`${path}/replacement`, "A proposed correction must change the quoted text.");
+    }
+    if (item.replacement !== null && item.quote !== null && normalizeFeedbackText(item.quote) === originalText) {
+      throw new ContentError(`${path}/replacement`, "Give a hint when the edit would replace the whole answer.");
+    }
+    for (const field of ["replacement", "explanation"] as const) {
+      const text = item[field];
+      if (text && containsReference(text, answers)) {
+        throw new ContentError(`${path}/${field}`, "Give a local edit or hint without revealing the full answer.");
+      }
     }
   });
   const hasCorrection = grade.feedback.some(item => item.type === "correction");

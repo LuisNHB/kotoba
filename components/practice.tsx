@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -17,6 +17,8 @@ import { annotateAnswer } from "@/src/content/matching";
 import { Button } from "./ui/button";
 import { InlineError, notify } from "./ui/feedback";
 
+const gradingFeedbackDuration = 500;
+
 export function Practice({ id }: { id: string }) {
   const [view, setView] = useState<PracticeView | null>(null),
     [answer, setAnswer] = useState(""),
@@ -24,6 +26,7 @@ export function Practice({ id }: { id: string }) {
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [stale, setStale] = useState(false);
+  const [pendingResult, setPendingResult] = useState<Result | null>(null);
   const [focusRevision, setFocusRevision] = useState(0);
   const field = useRef<HTMLTextAreaElement>(null),
     next = useRef<HTMLButtonElement>(null),
@@ -40,6 +43,7 @@ export function Practice({ id }: { id: string }) {
       controller.current = request;
       locked.current = true;
       setBusy(true);
+      setPendingResult(null);
       try {
         const state = await act<PracticeView>("practice.open", { id, review }, request.signal);
         setView(state);
@@ -85,6 +89,18 @@ export function Practice({ id }: { id: string }) {
       window.removeEventListener("blur", blur);
     };
   }, [load]);
+  useEffect(() => {
+    if (!pendingResult) return;
+    const signal = controller.current?.signal;
+    const timer = window.setTimeout(() => {
+      if (signal?.aborted) return;
+      setPendingResult(null);
+      setResult(pendingResult);
+      locked.current = false;
+      setBusy(false);
+    }, gradingFeedbackDuration);
+    return () => window.clearTimeout(timer);
+  }, [pendingResult]);
   useLayoutEffect(() => {
     if (result) next.current?.focus({ preventScroll: true });
     else if (focusRevision > 0) {
@@ -116,14 +132,11 @@ export function Practice({ id }: { id: string }) {
       request.signal.throwIfAborted();
       if (outcome.switchedTo)
         notify(`Used ${outcome.switchedTo} as the fallback connection.`, "fallback-" + requestId.current);
-      setResult(outcome);
+      setPendingResult(outcome);
     } catch (e) {
       if (!request.signal.aborted) {
         setError(errorText(e));
         setStale(e instanceof RequestError && e.status === 409);
-      }
-    } finally {
-      if (!request.signal.aborted) {
         locked.current = false;
         setBusy(false);
       }
@@ -158,8 +171,20 @@ export function Practice({ id }: { id: string }) {
     if (result) void load();
     else void submit();
   }
+  const gradingFeedback =
+    pendingResult?.grade.verdict ?? (view?.card && !result && error ? "request-error" : undefined);
+  const answerFeedback =
+    gradingFeedback === "correct" && pendingResult?.grade.feedback.length ? undefined : gradingFeedback;
+  const numberedFeedback = (result?.grade.feedback.length ?? 0) > 1;
+
   return (
-    <div className="practice-wrap" onKeyDown={enter}>
+    <div
+      className="practice-wrap"
+      data-grading-feedback={gradingFeedback}
+      style={{ "--grading-feedback-duration": `${gradingFeedbackDuration}ms` } as CSSProperties}
+      onKeyDown={enter}
+    >
+      {gradingFeedback && <div className="grading-flash" aria-hidden="true" />}
       <div className="practice-top">
         <Link href="/">
           <ArrowLeft size={16} />
@@ -224,13 +249,13 @@ export function Practice({ id }: { id: string }) {
                   {annotateAnswer(answer, result.grade.feedback).map((s, i) => (
                     <span key={i} className={s.markers.length ? "anchor" : undefined}>
                       {s.text}
-                      {s.starts.map((m) => (
+                      {numberedFeedback && s.starts.map((m) => (
                         <sup key={m}>{m}</sup>
                       ))}
                     </span>
                   ))}
                 </div>
-                <div className="verdict" role="status">
+                <div className="verdict" data-verdict={result.grade.verdict} role="status">
                   {result.grade.verdict === "correct" ? <CheckCircle2 /> : <XCircle />}
                   <strong>
                     {result.mode === "none"
@@ -243,34 +268,32 @@ export function Practice({ id }: { id: string }) {
                   </strong>
                 </div>
                 {result.grade.feedback.length > 0 && (
-                  <ol className="feedback-list">
-                    {result.grade.feedback.map((item, i) => (
-                      <li key={i}>
-                        <span className="marker">{i + 1}</span>
-                        <div>
-                          <strong>{item.type === "tip" ? "Tip" : "Correction"}</strong>
-                          {item.replacement !== null && (
-                            <span className="edit" lang="ja">
-                              {item.replacement || <span lang="en">Remove {item.quote}</span>}
-                            </span>
+                  <ol className="feedback-list" role="list" aria-label="Feedback">
+                    {result.grade.feedback.map((item, i) => {
+                      const edit = item.replacement === "" ? item.quote : item.replacement;
+                      return (
+                        <li key={i}>
+                          {numberedFeedback && (
+                            <span className="marker" aria-hidden="true">{i + 1}.</span>
                           )}
-                          <p>{item.explanation}</p>
-                        </div>
-                      </li>
-                    ))}
-                  </ol>
-                )}
-                {result.references && (
-                  <section className="references">
-                    <h2>Accepted answers</h2>
-                    <ul>
-                      {result.references.map((a) => (
-                        <li lang="ja" key={a.text}>
-                          {a.text}
+                          <div>
+                            <p>
+                              {item.type === "tip" && (
+                                <><strong className="feedback-tip">Tip</strong>{" "}</>
+                              )}
+                              {item.explanation}
+                            </p>
+                            {edit && !item.explanation.includes(edit) && (
+                              <div className="feedback-edit">
+                                {item.replacement === "" && "Remove "}
+                                <span lang="ja">{edit}</span>
+                              </div>
+                            )}
+                          </div>
                         </li>
-                      ))}
-                    </ul>
-                  </section>
+                      );
+                    })}
+                  </ol>
                 )}
                 <Button
                   ref={next}
@@ -300,6 +323,7 @@ export function Practice({ id }: { id: string }) {
                   maxLength={2000}
                   placeholder="Type your Japanese translation"
                   readOnly={busy}
+                  data-feedback={answerFeedback}
                   onChange={(e) => {
                     setAnswer(e.target.value);
                     requestId.current = "";
@@ -326,7 +350,7 @@ export function Practice({ id }: { id: string }) {
                         if (e.detail < 2) void submit();
                       }}
                     >
-                      {busy ? (
+                      {busy && !pendingResult ? (
                         <>
                           <LoaderCircle className="spin" size={16} />
                           Grading…

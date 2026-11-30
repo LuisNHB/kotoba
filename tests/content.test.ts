@@ -47,6 +47,7 @@ test("a reference hit selects only that variant's tip; plain answers have a fall
   assert.equal(validateGrade(fallback, "本だ").feedback[0].type, "tip");
   assert.equal(fallback.verdict, "correct");
   assert.deepEqual(matchGrade({ text: "おはようございます", register: "neutral", tip: null }).feedback, []);
+  assert.deepEqual(matchGrade({ text: "おはようございます", register: "neutral", tip: "Try おはよう ございます。" }).feedback, []);
 });
 
 test("server validators reject unknown properties, bad versions and invalid fields with their location", () => {
@@ -122,10 +123,30 @@ test("fresh exercises keep independent original text and reuse the exact same in
   assert.ok(gradingPrefix("Use a conversational tone.").includes("Use a conversational tone."));
 });
 
+test("examples supplied to the grader demonstrate valid, self-contained corrections", () => {
+  const prefix = gradingPrefix("Use a conversational tone.");
+  const examples = JSON.parse(prefix.split("\n\nExamples\n").at(-1)!) as {
+    original: string;
+    references: string[];
+    result: unknown;
+  }[];
+  const grades = new Map(examples.map(({ original, references, result }) => [
+    original, validateGrade(result, original, references.map(text => ({ text, register: "neutral", tip: null }))),
+  ]));
+  assert.match(grades.get("お金でなですか")!.feedback[0].explanation, /お金で can mean .* while いくら asks for the amount/);
+  assert.deepEqual(grades.get("トイェてで毒にいる")!.feedback.map(item => item.quote), ["トイェ", "毒にいる"]);
+  for (const grade of grades.values()) {
+    for (const item of grade.feedback) {
+      const edit = item.replacement === "" ? item.quote : item.replacement;
+      if (edit) assert.ok(item.explanation.includes(edit), item.explanation);
+    }
+  }
+});
+
 test("every reviewed Japanese example has a conforming verdict, linked edits and nonempty review criteria", () => {
   assert.equal(cases.length, 15);
   for (const item of cases) {
-    const grade = validateGrade(item.expected, item.original);
+    const grade = validateGrade(item.expected, item.original, item.references.map(text => ({ text, register: "neutral", tip: null })));
     assert.equal(grade.verdict, item.expected.verdict);
     const segments = annotateAnswer(item.original, grade.feedback);
     assert.equal(segments.map(segment => segment.text).join(""), item.original);
@@ -163,8 +184,7 @@ test("annotation finds the second occurrence and handles spaces, adjoining edits
     { type: "correction", quote: "部屋", occurrence: 1, replacement: "", explanation: "Remove the extra noun." },
     { type: "tip", quote: null, occurrence: null, replacement: null, explanation: "Use a polite ending in a formal setting." },
   ];
-  const grade = validateGrade({ verdict: "retry", feedback }, original);
-  const segments = annotateAnswer(original, grade.feedback);
+  const segments = annotateAnswer(original, feedback);
   assert.deepEqual(segments.map(s => [s.text, s.markers]), [
     [" 七時に、学校 ", []], ["に", [1]], [" ", []], ["静か", [2]], ["部屋", [3]], ["だ。 ", []],
   ]);
@@ -174,6 +194,23 @@ test("annotation finds the second occurrence and handles spaces, adjoining edits
   ]), [
     { text: "静", markers: [1], starts: [1] }, { text: "かな", markers: [1, 2], starts: [2] },
   ]);
+});
+
+test("grading rejects full answers and unanchored retry feedback while allowing local edits and clues", () => {
+  const original = "学校に勉強します。";
+  const answers = [{ text: "学校で勉強します。", register: "polite", tip: null }] as const;
+  const correction: Feedback = {
+    type: "correction", quote: "に", occurrence: 1, replacement: "で",
+    explanation: "Use で because the school is where you study.",
+  };
+  const check = (item: Partial<Feedback>) =>
+    validateGrade({ verdict: "retry", feedback: [{ ...correction, ...item }] }, original, answers);
+  assert.equal(check({}).feedback[0].replacement, "で");
+  assert.equal(check({ quote: original, replacement: null }).feedback[0].replacement, null);
+  assert.throws(() => check({ quote: null, occurrence: null, replacement: null }), failsAt("/feedback/0/quote"));
+  assert.throws(() => check({ quote: original.slice(0, -1), replacement: "学校で学びます" }), failsAt("/feedback/0/replacement"));
+  assert.throws(() => check({ replacement: "学校で勉強します" }), failsAt("/feedback/0/replacement"));
+  assert.throws(() => check({ explanation: "Say 「学校 で、勉強します」。" }), failsAt("/feedback/0/explanation"));
 });
 
 test("generated register tags match explicit polite predicates while authored tags and plain ます verbs round-trip", () => {

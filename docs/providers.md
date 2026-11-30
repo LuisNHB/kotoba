@@ -1,6 +1,6 @@
 # Connecting an AI provider
 
-External grading sends the current English, its Japanese references, the submitted Japanese and the grading instructions to the selected connection. Deck generation sends its topic, level, requested size and the content being checked. A reference match is graded on the server before any provider call. Learners can practise with No AI without setting an encryption key or connecting a provider.
+External grading sends the current English, its Japanese references, the submitted Japanese and the grading instructions to the selected connection. Deck generation sends its topic, level, requested size and the content being checked. A reference match is graded on the server before any provider call. Learners can practice with No AI without setting an encryption key or connecting a provider.
 
 ## API-key providers
 

@@ -21,7 +21,8 @@ async function expectStaticResult(page: Page, index: number, original: string, c
   await expect(page.getByRole("heading", { level: 1, name: card.english })).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: correct ? /^True$/ : /^False$/ })).toBeVisible();
   expect(await page.locator(".original-answer").textContent()).toBe(original);
-  await expect(page.locator(".references li")).toHaveText(card.answers.map((a) => a.text));
+  await expect(page.getByRole("heading", { name: "Accepted answers" })).toHaveCount(0);
+  if (!correct) await expect(page.getByText(card.answers[0].text, { exact: true })).toHaveCount(0);
   await expect(button(page, correct ? "Next" : "Retry")).toBeFocused();
 }
 

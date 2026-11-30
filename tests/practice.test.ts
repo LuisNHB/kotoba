@@ -46,7 +46,8 @@ test("an original pass with six first-time successes resumes immediately and rev
       assert.equal(miss.kind, "result");
       if (miss.kind === "result") {
         assert.equal(miss.grade.verdict, "retry");
-        assert.deepEqual(miss.references, card.answers);
+        assert.deepEqual(miss.grade.feedback, []);
+        assert.equal("references" in miss, false);
       }
       assert.deepEqual(await practice.submitAnswer(owner, wrong, noModel), miss);
       view = practice.openPractice(owner, id);
@@ -94,14 +95,36 @@ test("No AI accepts listed answers only, and external grading short-circuits aut
     noModel,
   );
   assert.equal(staticReply.grade.verdict, "retry");
-  assert.deepEqual(staticReply.references, starterDeck.cards[0].answers);
+  assert.deepEqual(staticReply.grade.feedback, []);
+  assert.equal("references" in staticReply, false);
   database.sqlite.prepare("UPDATE users SET mode='external' WHERE id=?").run("learner");
   view = practice.openPractice("learner", id);
   const plain = starterDeck.cards[0].answers.find((a) => a.register === "plain")!;
   const reply = await practice.submitAnswer("learner", submission(view, plain.text), noModel);
   assert.equal(reply.grade.verdict, "correct");
   assert.equal(reply.grade.feedback[0].type, "tip");
-  assert.equal(reply.references, undefined);
+  assert.equal("references" in reply, false);
+});
+
+test("replayed results from before localized feedback preserve the verdict without revealing answers", async () => {
+  const input = submission(practice.openPractice("learner", id), "毎朝に水を飲みます。");
+  const result = await practice.submitAnswer("learner", input, noModel);
+  const references = starterDeck.cards[0].answers;
+  database.sqlite.prepare("UPDATE attempts SET result=? WHERE id=?").run(JSON.stringify({
+    ...result,
+    references,
+    grade: {
+      verdict: "retry",
+      feedback: [{
+        type: "correction",
+        quote: input.answer,
+        occurrence: 1,
+        replacement: references[0].text,
+        explanation: "Use " + references[0].text,
+      }],
+    },
+  }), "learner:" + input.id);
+  assert.deepEqual(await practice.submitAnswer("learner", input, noModel), result);
 });
 
 test("a failed grader has no verdict and retrying an unlisted answer can earn full credit", async () => {
@@ -220,7 +243,7 @@ test("registration enforces unique usernames; salts, sessions, teaching and star
   assert.throws(() => practice.openPractice(other, first.id));
   assert.throws(() => decks.updateDeck(other, first.id, content, [], 1));
   assert.deepEqual(content, starterDeck);
-  accounts.saveTeaching(uid, "Practise Japanese.");
+  accounts.saveTeaching(uid, "Practice Japanese.");
   assert.equal(accounts.settings(other).teaching, defaultTeaching);
   accounts.saveTeaching(uid, null);
   assert.equal(accounts.settings(uid).teaching, defaultTeaching);

@@ -50,7 +50,7 @@ export function Auth({ registering = false }: { registering?: boolean }) {
           <h1>{join ? "Join your study space" : "Welcome back."}</h1>
           <p className="lead">
             {join
-              ? "Create an account to start practising Japanese."
+              ? "Create an account to start practicing Japanese."
               : "Sign in to your Japanese practice space."}
           </p>
           <form onSubmit={submit} key={String(join)} method="post" action="/api/action">

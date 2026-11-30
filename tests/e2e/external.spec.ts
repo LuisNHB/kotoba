@@ -1,10 +1,36 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { join } from "./accounts";
+
+async function expectGradingTint(page: Page, channel: "red" | "green", time: number) {
+  const flash = page.locator(".grading-flash");
+  await expect(flash).toHaveCSS("animation-duration", "0.5s");
+  await flash.evaluate(async (element, time) => {
+    const [animation] = element.getAnimations();
+    animation.pause();
+    await animation.ready;
+    animation.currentTime = time;
+  }, time);
+
+  const png = await page.screenshot({ clip: { x: 640, y: 700, width: 1, height: 1 } });
+  const [red, green, blue] = await page.evaluate(async (source) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${source}`;
+    await image.decode();
+    const context = document.createElement("canvas").getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    return Array.from(context.getImageData(0, 0, 1, 1).data);
+  }, png.toString("base64"));
+  const tint = channel === "red" ? red : green;
+  const other = channel === "red" ? green : red;
+  expect(tint - Math.max(other, blue)).toBeGreaterThan(20);
+}
 
 test("external fallback persists a real attempt and pairs numbered Japanese feedback with one toast", async ({
   page,
 }) => {
   await join(page);
+  await page.getByRole("button", { name: "Toggle light or dark theme" }).click();
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(25, 25, 29)");
   await page
     .getByRole("navigation", { name: "Main navigation" })
     .getByRole("link", { name: "Settings" })
@@ -31,21 +57,67 @@ test("external fallback persists a real attempt and pairs numbered Japanese feed
     .click();
   await page.getByRole("link", { name: "Start practice" }).click();
   const answer = page.getByRole("textbox", { name: "Japanese translation" });
+  const submit = page.getByRole("button", { name: "Submit", exact: true });
+  const practice = page.locator(".practice-wrap");
+  await expect(answer).toHaveCSS("border-bottom-width", "3px");
+  const clockStart = Date.now();
+  await page.clock.install({ time: clockStart });
+  await page.clock.pauseAt(clockStart + 1000);
   await answer.fill("毎朝に、水に飲む。");
+  const fieldPosition = await answer.boundingBox();
   await answer.press("Enter");
+  await expect(answer).toHaveCSS("border-bottom-color", "rgb(255, 65, 72)");
+  await expectGradingTint(page, "red", 250);
+  expect(await answer.boundingBox()).toEqual(fieldPosition);
+  await expect(answer).toHaveValue("毎朝に、水に飲む。");
+  await expect(submit).toBeDisabled();
+  await page.clock.runFor(499);
+  await expect(answer).toHaveCSS("border-bottom-color", "rgb(255, 65, 72)");
+  await page.clock.runFor(1);
+  await expect(page.getByRole("status").filter({ hasText: /^Try again$/ })).toHaveCSS(
+    "color",
+    "rgb(255, 65, 72)",
+  );
+  await expect(practice).not.toHaveAttribute("data-grading-feedback");
   await expect(
     page.getByText("Used Metered test key as the fallback connection.", { exact: true }),
   ).toHaveCount(1);
-  await expect(page.getByRole("status").filter({ hasText: /^Try again$/ })).toBeVisible();
   await expect(page.locator(".original-answer .anchor")).toHaveText(["に1", "に2"]);
-  await expect(page.locator(".feedback-list li").nth(0)).toContainText("毎朝 gives the time by itself.");
-  await expect(page.locator(".feedback-list li").nth(1)).toContainText("Use を to mark water");
+  const feedback = page.getByRole("list", { name: "Feedback" });
+  await expect(feedback.locator(".marker")).toHaveText(["1.", "2."]);
+  await expect(feedback.locator(".marker").first()).toHaveCSS("color", "rgb(239, 170, 195)");
+  await expect(feedback.getByRole("listitem").getByRole("paragraph")).toHaveText([
+    "Remove に after 毎朝. 毎朝 already tells you when you drink, while a clock time such as 七時 can take に.",
+    "Change 水に to 水を. Water is what you drink, so を marks it as the object of 飲む.",
+  ]);
+  await expect(feedback.locator(".feedback-edit")).toHaveCount(0);
+  await expect(feedback).not.toContainText("毎朝、水を飲みます");
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(answer).toHaveValue("");
   await expect(answer).toBeFocused();
   await answer.fill("朝ごとにお水を飲みます。");
   await answer.press("Enter");
-  await expect(page.getByRole("status").filter({ hasText: /^Correct$/ })).toBeVisible();
+  await expect(answer).toHaveCSS("border-bottom-color", "rgb(47, 180, 76)");
+  await expectGradingTint(page, "green", 250);
+  await page.clock.runFor(499);
+  await expect(answer).toHaveCSS("border-bottom-color", "rgb(47, 180, 76)");
+  await page.clock.runFor(1);
+  const correct = page.getByRole("status").filter({ hasText: /^Correct$/ });
+  await expect(correct).toHaveCSS("color", "rgb(47, 180, 76)");
+  await page.clock.resume();
   await page.reload();
   await expect(page.getByRole("heading", { name: "This is my book." })).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+  await answer.fill("これは私の本だ。");
+  await answer.press("Enter");
+  await expect(practice).toHaveAttribute("data-grading-feedback", "correct");
+  await expect(submit).toBeDisabled();
+  await expect(answer).toHaveCSS("border-bottom-color", "rgb(217, 146, 174)");
+  await expectGradingTint(page, "green", 350);
+  await page.clock.runFor(500);
+  await expect(correct).toHaveCSS("color", "rgb(47, 180, 76)");
+  await expect(feedback.getByRole("listitem")).toHaveCount(1);
+  await expect(feedback.locator(".marker")).toHaveCount(0);
+  await expect(page.getByText("Tip", { exact: true })).toHaveCSS("color", "rgb(239, 170, 195)");
 });

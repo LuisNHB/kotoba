@@ -13,7 +13,8 @@
     "references": ["水を飲みます。"],
     "original": "みずをのむ",
     "expected": { "verdict": "retry", "feedback": [
-      { "type": "correction", "quote": "みずをのむ", "occurrence": 1, "replacement": "水を飲む", "explanation": "Write 水 for water and 飲む for drink. Both words normally use these kanji here." }
+      { "type": "correction", "quote": "みず", "occurrence": 1, "replacement": "水", "explanation": "Write みず as 水, the usual spelling for water." },
+      { "type": "correction", "quote": "のむ", "occurrence": 1, "replacement": "飲む", "explanation": "Write のむ as 飲む, the usual spelling when you mean drinking a liquid." }
     ] },
     "requiredPoints": ["Show 水 and 飲む.", "Explain the conventional written forms. The casual ending itself is acceptable."]
   },
@@ -50,7 +51,7 @@
     "references": ["ラーメンを食べます。"],
     "original": "私は食べるラーメンを",
     "expected": { "verdict": "retry", "feedback": [
-      { "type": "correction", "quote": "食べるラーメンを", "occurrence": 1, "replacement": "ラーメンを食べる", "explanation": "Put the object ラーメンを before 食べる for the ordinary written statement." }
+      { "type": "correction", "quote": "ラーメンを", "occurrence": 1, "replacement": null, "explanation": "Move the object ラーメンを before 食べる. In neutral written Japanese the main verb comes after its object." }
     ] },
     "requiredPoints": ["Put ラーメンを before 食べる.", "Describe the neutral written order while allowing conversational variation."]
   },
@@ -69,9 +70,9 @@
     "references": ["この部屋は静かです。"],
     "original": "この部屋は静か本だ",
     "expected": { "verdict": "retry", "feedback": [
-      { "type": "correction", "quote": "静か本だ", "occurrence": 1, "replacement": "静かです", "explanation": "Use この部屋は静かです. 本 means book and introduces a different meaning here." }
+      { "type": "correction", "quote": "本", "occurrence": 1, "replacement": "", "explanation": "Remove 本. It means book, and 静か describes the room directly here." }
     ] },
-    "requiredPoints": ["Remove 本 to preserve the meaning.", "Offer この部屋は静かです.", "Avoid proposing 静かな本."]
+    "requiredPoints": ["Remove 本 to preserve the meaning.", "Explain that 静か describes the room."]
   },
   {
     "english": "This is a quiet room.",
@@ -87,9 +88,9 @@
     "references": ["妹は私より力が強いです。"],
     "original": "私より妹の力があります",
     "expected": { "verdict": "retry", "feedback": [
-      { "type": "correction", "quote": "私より妹の力があります", "occurrence": 1, "replacement": "妹は私より力が強いです", "explanation": "Use 力が強い to compare physical strength. 妹は names your sister as the topic and 私より gives the point of comparison." }
+      { "type": "correction", "quote": "妹の力があります", "occurrence": 1, "replacement": null, "explanation": "妹の力があります says your sister has strength. Use a predicate such as 力が強い to describe how strong she is, so 私より has something to compare." }
     ] },
-    "requiredPoints": ["Give a natural comparison such as 妹は私より力が強いです.", "Allow valid より comparisons with or without の方."]
+    "requiredPoints": ["Explain that 力があります describes having strength and 力が強い describes its degree.", "Allow valid より comparisons with or without の方."]
   },
   {
     "english": "I study Japanese every day.",

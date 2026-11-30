@@ -23,7 +23,7 @@ export function Onboarding() {
   }
   return (
     <section className="onboarding panel">
-      <h2>How would you like to practise?</h2>
+      <h2>How would you like to practice?</h2>
       <div className="mode-choices">
         <button disabled={saving} onClick={continueWithoutAI}>
           <BookCheck />

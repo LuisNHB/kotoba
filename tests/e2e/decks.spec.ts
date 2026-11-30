@@ -63,7 +63,7 @@ test("import validation, editor order, durable card identities and independent U
   });
   await expect(page.getByLabel("Deck name")).toHaveValue("Study notebook");
   const firstEditor = page.url();
-  await page.getByRole("link", { name: "Practise" }).click();
+  await page.getByRole("link", { name: "Practice", exact: true }).click();
   const translation = page.getByRole("textbox", { name: "Japanese translation" });
   await expect(page.getByRole("heading", { name: deck.cards[0].english })).toBeVisible();
   await translation.fill(deck.cards[0].answers[0].text);
@@ -112,7 +112,7 @@ test("import validation, editor order, durable card identities and independent U
     register: "plain",
     tip: "本です is the polite ending.",
   });
-  await page.getByRole("link", { name: "Practise" }).click();
+  await page.getByRole("link", { name: "Practice", exact: true }).click();
   await expect(page.getByRole("heading", { name: deck.cards[1].english })).toBeVisible();
   await translation.fill(deck.cards[1].answers[0].text);
   await page.getByRole("button", { name: "Submit" }).click();
@@ -122,7 +122,7 @@ test("import validation, editor order, durable card identities and independent U
 
   await upload(page, saved);
   expect(page.url()).not.toBe(firstEditor);
-  await page.getByRole("link", { name: "Practise" }).click();
+  await page.getByRole("link", { name: "Practice", exact: true }).click();
   await expect(page.getByRole("heading", { name: deck.cards[1].english })).toBeVisible();
   await page.getByRole("navigation").getByRole("link", { name: "Decks" }).click();
   await expect(page.getByRole("link", { name: "School notebook", exact: true })).toHaveCount(2);
@@ -267,7 +267,7 @@ test("generation in No AI mode assembles batches, rejects an invalid count and o
   await expect(page.getByLabel("Deck name")).toHaveValue(example.name);
   await expect(page.getByLabel("English sentence")).toHaveValue(example.cards[0].english);
   expect(batchSizes).toEqual([4, 1]);
-  await page.getByRole("link", { name: "Practise", exact: true }).click();
+  await page.getByRole("link", { name: "Practice", exact: true }).click();
   await expect(page.getByRole("heading", { name: example.cards[0].english })).toBeVisible();
   await page.getByRole("textbox", { name: "Japanese translation" }).fill(example.cards[0].answers[0].text);
   await page.getByRole("button", { name: "Submit" }).click();

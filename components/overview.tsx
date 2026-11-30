@@ -38,7 +38,7 @@ export function DeckRows({ decks }: { decks: DeckSummary[] }) {
           </div>
           <Link className="btn secondary compact" href={`/practice/${deck.id}`}>
             {deck.completed === deck.total ? <Check size={15} /> : <Play size={15} />}{" "}
-            {deck.completed === deck.total ? "Review" : "Practise"}
+            {deck.completed === deck.total ? "Review" : "Practice"}
           </Link>
         </div>
       ))}
@@ -55,7 +55,7 @@ export function Feature({ deck }: { deck: DeckSummary }) {
             ? "Completed deck"
             : deck.attempted
               ? "Continue practice"
-              : "Start practising"}
+              : "Start practicing"}
         </div>
         <h2>{deck.name}</h2>
         <p>{deck.description}</p>

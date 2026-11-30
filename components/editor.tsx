@@ -105,7 +105,7 @@ export function Editor({ initial = blankDeck }: { initial?: EditorDeck }) {
             <>
               <Link className="btn secondary" href={`/practice/${deck.id}`}>
                 <Play />
-                Practise
+                Practice
               </Link>
               <a className="btn secondary" href={`/api/decks/${deck.id}/export`} download>
                 <Download />

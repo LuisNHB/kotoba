@@ -153,16 +153,33 @@ function stored(uid: string, id: string) {
 function attemptCursor(row: Attempt): Cursor {
   return { cardId: row.card_id, revision: row.revision, seq: row.seq, epoch: row.epoch, round: row.round };
 }
+function readStoredResult(stored: string): Result {
+  const { kind, mode, grade, switchedTo, localizedFeedback } =
+    JSON.parse(stored) as Result & { localizedFeedback?: true };
+  // Older results may contain reference answers or feedback that rewrites the sentence.
+  return {
+    kind,
+    mode,
+    grade: localizedFeedback ? grade : { ...grade, feedback: [] },
+    ...(switchedTo ? { switchedTo } : {}),
+  };
+}
 function finish(uid: string, id: string, result: Result & { mode: Mode }) {
   return sqlite
     .transaction(() => {
       const row = stored(uid, id);
       insist(row, "The submission expired. Reload the sentence.", 409);
-      if (row.result) return JSON.parse(row.result) as Result;
+      if (row.result) return readStoredResult(row.result);
       currentCard(uid, row.deck_id, attemptCursor(row));
       sqlite
         .prepare("UPDATE attempts SET mode=?,correct=?,result=? WHERE id=? AND user_id=?")
-        .run(result.mode, result.grade.verdict === "correct" ? 1 : 0, JSON.stringify(result), id, uid);
+        .run(
+          result.mode,
+          result.grade.verdict === "correct" ? 1 : 0,
+          JSON.stringify({ ...result, localizedFeedback: true }),
+          id,
+          uid,
+        );
       return result;
     })
     .immediate();
@@ -227,7 +244,7 @@ export async function submitAnswer(
           "This submission has already been used.",
           409,
         );
-        if (prev.result) return { saved: JSON.parse(prev.result) as Result };
+        if (prev.result) return { saved: readStoredResult(prev.result) };
       }
       const { card, mode, answers } = currentCard(uid, deckId, cursor);
       if (!prev) {
@@ -257,13 +274,12 @@ export async function submitAnswer(
       const hit = findReference(answers, answer);
       if (mode === "none" || hit) {
         const grade: Grade =
-          mode === "none" ? { verdict: hit ? "correct" : "retry", feedback: [] } : matchGrade(hit!);
+          mode === "none" ? { verdict: hit ? "correct" : "retry", feedback: [] } : matchGrade(hit!, answers);
         return {
           saved: finish(uid, storageId, {
             kind: "result",
             mode,
             grade,
-            ...(mode === "none" ? { references: answers } : {}),
           }),
         };
       }
@@ -272,27 +288,29 @@ export async function submitAnswer(
         selected: prefs.selectedConnection,
         system: gradingPrefix(prefs.teaching),
         input: gradeInput(card.english, answers, answer),
+        answers,
       };
     })
     .immediate();
   if (prepared.saved) return prepared.saved;
-  const { system, input, selected } = prepared;
+  const { system, input, selected, answers } = prepared;
   const inflight = flights.get(storageId);
   if (inflight) return inflight;
   const run = (async () => {
+    const validate = (value: unknown) => validateGrade(value, answer, answers);
     const response = await grader(uid, {
       task: "grade",
       system,
       input,
       schema: gradingSchema,
-      validate: (v) => validateGrade(v, answer),
+      validate,
       connectionId: selected ?? undefined,
     });
     signal?.throwIfAborted();
     return finish(uid, storageId, {
       kind: "result",
       mode: "external",
-      grade: validateGrade(response.value, answer),
+      grade: validate(response.value),
       ...(response.switchedTo ? { switchedTo: response.switchedTo } : {}),
     });
   })();

@@ -1,4 +1,4 @@
-import type { Answer, Card, Deck, Difficulty, Grade, Mode } from "../content";
+import type { Card, Deck, Difficulty, Grade, Mode } from "../content";
 export type CardDraft = Card & { id?: string };
 export type EditorDeck = Omit<Deck, "cards"> & { id?: string; version?: number; cards: CardDraft[] };
 export type DeckSummary = {
@@ -32,4 +32,4 @@ export type PracticeView = {
   review: boolean;
   card: { english: string; cursor: Cursor } | null;
 };
-export type Result = { kind: "result"; grade: Grade; references?: Answer[]; switchedTo?: string; mode?: Mode };
+export type Result = { kind: "result"; grade: Grade; switchedTo?: string; mode?: Mode };

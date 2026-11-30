@@ -10,16 +10,23 @@ const earlier = {
       quote: "に",
       occurrence: 1,
       replacement: "",
-      explanation: "毎朝 gives the time by itself.",
+      explanation: "Remove に after 毎朝. 毎朝 already tells you when you drink, while a clock time such as 七時 can take に.",
     },
     {
       type: "correction",
       quote: "に",
       occurrence: 2,
       replacement: "を",
-      explanation: "Use を to mark water as the thing you drink.",
+      explanation: "Change 水に to 水を. Water is what you drink, so を marks it as the object of 飲む.",
     },
   ],
+};
+const spoiler = {
+  ...earlier,
+  feedback: [{
+    ...earlier.feedback[0],
+    explanation: "Write 毎朝、水を飲みます。 because 毎朝 already gives the time.",
+  }],
 };
 globalThis.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input));
@@ -34,7 +41,10 @@ globalThis.fetch = async (input, init) => {
   if (!probe && key === keys[0]) {
     return Response.json({ error: { message: "Fixture usage limit." } }, { status: 429 });
   }
-  const grade = body.includes("毎朝に、水に飲む。") ? earlier : { verdict: "correct", feedback: [] };
+  let grade = { verdict: "correct", feedback: [] };
+  if (body.includes("毎朝に、水に飲む。")) {
+    grade = body.includes("Recheck every field") ? earlier : spoiler;
+  }
   return Response.json({
     id: "resp_fixture",
     created_at: 1,

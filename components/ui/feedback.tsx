@@ -18,11 +18,11 @@ export const notify = (message: string, id?: string) => toast(message, { id });
 
 export function Notifications() {
   const path = usePathname();
-  const practising = path.startsWith("/practice/");
+  const practicing = path.startsWith("/practice/");
   useEffect(() => {
-    if (practising) toast.dismiss();
-  }, [practising]);
-  return practising ? <Toaster position="top-right" /> : <Toaster position="bottom-right" />;
+    if (practicing) toast.dismiss();
+  }, [practicing]);
+  return practicing ? <Toaster position="top-right" /> : <Toaster position="bottom-right" />;
 }
 
 export function InlineError({ children }: { children?: ReactNode }) {

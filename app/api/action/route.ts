@@ -96,6 +96,10 @@ async function dispatch(request: Request) {
         uid,
         key.parse(data.id),
         z.enum(["start", "resume", "original"]).default("resume").parse(data.review),
+        z
+          .object({ cursor, direction: z.enum(["previous", "next", "retry", "continue"]) })
+          .optional()
+          .parse(data.step),
       );
     case "practice.submit":
       return submitAnswer(

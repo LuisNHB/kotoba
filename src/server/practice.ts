@@ -15,7 +15,7 @@ import {
   type Mode,
 } from "../content";
 import { AppError, insist } from "../shared/errors";
-import type { Cursor, PracticeView, Result } from "../shared/types";
+import type { Cursor, PracticeStep, PracticeView, Result } from "../shared/types";
 import { requestExternal } from "../providers";
 
 type Active = { active_deck: string | null; active_review: string; epoch: number; mode: Mode };
@@ -64,12 +64,37 @@ function missedCount(uid: string, deckId: string) {
       .get(uid, deckId) as { n: number }
   ).n;
 }
-function makeView(uid: string, deckId: string): PracticeView {
+function matchesRound(state: Active, deckId: string, round: string) {
+  return state && state.active_deck === deckId && state.active_review === round;
+}
+function makeView(uid: string, deckId: string, step?: PracticeStep): PracticeView {
   const { name } = ownedDeck(uid, deckId);
-  const state = active(uid),
-    round = state.active_review;
-  const rows = exercises(uid, deckId, round),
-    next = rows.find((c) => !c.passed);
+  const state = active(uid);
+  const round = state.active_review;
+  const rows = exercises(uid, deckId, round);
+  let index = rows.findIndex((card) => !card.passed);
+  if (step) {
+    // Navigation issues a fresh cursor when grading preferences change.
+    insist(matchesRound(state, deckId, step.cursor.round), "Practice changed. Reload the current sentence.", 409);
+    const from = rows.findIndex((card) => card.id === step.cursor.cardId && card.revision === step.cursor.revision);
+    insist(from >= 0, "This sentence changed. Reload it.", 409);
+    if (step.direction === "continue") {
+      const later = rows.findIndex((card, i) => i > from && !card.passed);
+      if (later >= 0) index = later;
+    } else {
+      index = from + { previous: -1, next: 1, retry: 0 }[step.direction];
+      insist(index >= 0 && index < rows.length, "There is no sentence in that direction.", 409);
+    }
+  }
+  const card = rows[index];
+  const last = rows.at(-1);
+  const cursorFor = (exercise: Exercise): Cursor => ({
+    cardId: exercise.id,
+    revision: exercise.revision,
+    seq: exercise.seq,
+    epoch: state.epoch,
+    round,
+  });
   return {
     deckId,
     name,
@@ -78,21 +103,26 @@ function makeView(uid: string, deckId: string): PracticeView {
     total: rows.length,
     completed: rows.filter((c) => c.passed).length,
     missed: missedCount(uid, deckId),
-    card: next
+    card: card
       ? {
-          english: next.english,
-          cursor: { cardId: next.id, revision: next.revision, seq: next.seq, epoch: state.epoch, round },
+          english: card.english,
+          cursor: cursorFor(card),
+          position: index + 1,
+          passed: Boolean(card.passed),
         }
       : null,
+    completionCursor: !card && last ? cursorFor(last) : null,
   };
 }
 export function openPractice(
   uid: string,
   deckId: string,
   review: "start" | "resume" | "original" = "resume",
+  step?: PracticeStep,
 ): PracticeView {
   return sqlite
     .transaction(() => {
+      if (step) return makeView(uid, deckId, step);
       ownedDeck(uid, deckId);
       const state = active(uid);
       let round = state.active_deck === deckId && review === "resume" ? state.active_review : "";
@@ -134,13 +164,13 @@ export function openPractice(
 function currentCard(uid: string, deckId: string, turn: Cursor) {
   const state = active(uid);
   insist(
-    state && state.active_deck === deckId && state.epoch === turn.epoch && state.active_review === turn.round,
+    matchesRound(state, deckId, turn.round) && state.epoch === turn.epoch,
     "Practice changed. Reload the current sentence.",
     409,
   );
-  const card = exercises(uid, deckId, turn.round).find((c) => !c.passed);
+  const card = exercises(uid, deckId, turn.round).find((c) => c.id === turn.cardId);
   insist(
-    card && card.id === turn.cardId && card.revision === turn.revision && card.seq === turn.seq,
+    card && card.revision === turn.revision && card.seq === turn.seq,
     "This sentence changed or was already graded. Reload it.",
     409,
   );

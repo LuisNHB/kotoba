@@ -65,6 +65,7 @@ test("dark narrow-screen controls and feedback reflow when the usable viewport s
   const retry = page.getByRole("button", { name: "Retry" });
   await retry.scrollIntoViewIfNeeded();
   await expect(retry).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("button", { name: "Next sentence" })).toBeInViewport({ ratio: 1 });
   await retry.click();
   await expect(input).toBeFocused();
   await expect(input).toHaveValue("");

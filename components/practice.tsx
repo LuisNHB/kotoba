@@ -2,22 +2,28 @@
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  ArrowLeft,
   BookOpen,
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   CornerDownLeft,
   LoaderCircle,
   RotateCcw,
   XCircle,
 } from "lucide-react";
 import { act, errorText, RequestError } from "@/src/shared/client";
-import type { PracticeView, Result } from "@/src/shared/types";
+import type { Cursor, PracticeStep, PracticeView, Result } from "@/src/shared/types";
 import { annotateAnswer } from "@/src/content/matching";
 import { Button } from "./ui/button";
 import { InlineError, notify } from "./ui/feedback";
 
 const gradingFeedbackDuration = 500;
+type PracticeOpening = { review?: "resume" | "start"; step?: PracticeStep };
+
+function draftKey({ round, cardId, revision }: Cursor) {
+  return `${round}:${cardId}:${revision}`;
+}
 
 export function Practice({ id }: { id: string }) {
   const [view, setView] = useState<PracticeView | null>(null),
@@ -29,7 +35,9 @@ export function Practice({ id }: { id: string }) {
   const [pendingResult, setPendingResult] = useState<Result | null>(null);
   const [focusRevision, setFocusRevision] = useState(0);
   const field = useRef<HTMLTextAreaElement>(null),
-    next = useRef<HTMLButtonElement>(null),
+    verdict = useRef<HTMLDivElement>(null),
+    resultAction = useRef<HTMLButtonElement>(null),
+    drafts = useRef(new Map<string, string>()),
     locked = useRef(false),
     held = useRef(false),
     composing = useRef(false),
@@ -37,7 +45,7 @@ export function Practice({ id }: { id: string }) {
     requestId = useRef(""),
     controller = useRef<AbortController | null>(null);
   const load = useCallback(
-    async (review: "resume" | "start" | "original" = "resume", retain?: PracticeView["card"]) => {
+    async (opening: PracticeOpening = {}, focusInput = true) => {
       controller.current?.abort();
       const request = new AbortController();
       controller.current = request;
@@ -45,22 +53,21 @@ export function Practice({ id }: { id: string }) {
       setBusy(true);
       setPendingResult(null);
       try {
-        const state = await act<PracticeView>("practice.open", { id, review }, request.signal);
+        const state = await act<PracticeView>("practice.open", { id, ...opening }, request.signal);
+        request.signal.throwIfAborted();
         setView(state);
-        if (
-          !retain ||
-          !state.card ||
-          retain.cursor.cardId !== state.card.cursor.cardId ||
-          retain.cursor.revision !== state.card.cursor.revision
-        )
-          setAnswer("");
+        setAnswer(state.card ? (drafts.current.get(draftKey(state.card.cursor)) ?? "") : "");
         setResult(null);
         setError("");
         setStale(false);
         requestId.current = "";
-        setFocusRevision((revision) => revision + 1);
+        composing.current = false;
+        if (focusInput) setFocusRevision((revision) => revision + 1);
       } catch (e) {
-        if (!request.signal.aborted) setError(errorText(e));
+        if (!request.signal.aborted) {
+          setError(errorText(e));
+          setStale(e instanceof RequestError && e.status === 409);
+        }
       } finally {
         if (!request.signal.aborted) {
           locked.current = false;
@@ -102,12 +109,11 @@ export function Practice({ id }: { id: string }) {
     return () => window.clearTimeout(timer);
   }, [pendingResult]);
   useLayoutEffect(() => {
-    if (result) next.current?.focus({ preventScroll: true });
-    else if (focusRevision > 0) {
-      const input = field.current;
-      input?.focus({ preventScroll: window.matchMedia("(pointer: fine)").matches });
-    }
-  }, [result, focusRevision]);
+    if (result) (resultAction.current ?? verdict.current)?.focus({ preventScroll: true });
+  }, [result]);
+  useLayoutEffect(() => {
+    if (focusRevision > 0) field.current?.focus({ preventScroll: window.matchMedia("(pointer: fine)").matches });
+  }, [focusRevision]);
   async function submit() {
     if (locked.current || !view?.card || !answer.trim() || composing.current) return;
     const { cursor } = view.card;
@@ -130,6 +136,7 @@ export function Practice({ id }: { id: string }) {
         request.signal,
       );
       request.signal.throwIfAborted();
+      drafts.current.delete(draftKey(cursor));
       if (outcome.switchedTo)
         notify(`Used ${outcome.switchedTo} as the fallback connection.`, "fallback-" + requestId.current);
       setPendingResult(outcome);
@@ -144,22 +151,36 @@ export function Practice({ id }: { id: string }) {
   }
   async function switchToNoAI() {
     if (locked.current || !view?.card) return;
+    const card = view.card;
     locked.current = true;
     setBusy(true);
     try {
       await act("preferences", { mode: "none" });
-      await load("resume", view.card);
+      await load({ step: { cursor: card.cursor, direction: "retry" } });
     } catch (error) {
       setError(errorText(error));
       locked.current = false;
       setBusy(false);
     }
   }
+  const correctResult = result?.grade.verdict === "correct";
+  const canFinish = correctResult && view?.card && view.completed + Number(!view.card.passed) === view.total;
+  const canGoPrevious = view?.card ? view.card.position > 1 : Boolean(view?.completionCursor);
+  const canGoNext = Boolean(view?.card && view.card.position < view.total);
+  function navigate(direction: "previous" | "next") {
+    if (locked.current || !(direction === "previous" ? canGoPrevious : canGoNext)) return;
+    const cursor = view?.card?.cursor ?? view?.completionCursor;
+    if (cursor) void load({ step: { cursor, direction: view?.card ? direction : "retry" } }, false);
+  }
+  function continueResult() {
+    if (locked.current || !view?.card) return;
+    void load({ step: { cursor: view.card.cursor, direction: correctResult ? "continue" : "retry" } });
+  }
   function enter(e: React.KeyboardEvent) {
     if (
       e.key !== "Enter" ||
       e.target instanceof HTMLAnchorElement ||
-      (!(e.target instanceof HTMLTextAreaElement) && e.target !== next.current)
+      (!(e.target instanceof HTMLTextAreaElement) && e.target !== resultAction.current && e.target !== verdict.current)
     )
       return;
     const n = e.nativeEvent;
@@ -168,7 +189,7 @@ export function Practice({ id }: { id: string }) {
     if (e.repeat || held.current || performance.now() - ended.current < 35) return;
     held.current = true;
     if (locked.current || stale) return;
-    if (result) void load();
+    if (result) continueResult();
     else void submit();
   }
   const gradingFeedback =
@@ -186,18 +207,40 @@ export function Practice({ id }: { id: string }) {
     >
       {gradingFeedback && <div className="grading-flash" aria-hidden="true" />}
       <div className="practice-top">
-        <Link href="/">
-          <ArrowLeft size={16} />
-          Overview
-        </Link>
-        {view && (
-          <span>
-            <BookOpen size={16} />
-            {view.name}
-            {view.review ? " · Review" : ""}
-          </span>
-        )}
-        <span>{view?.card ? `${view.completed + 1} / ${view.total}` : ""}</span>
+        <div className="practice-navigation" role="group" aria-label="Sentence navigation">
+          <button
+            type="button"
+            className="iconbtn practice-step"
+            aria-label="Previous sentence"
+            title="Previous sentence"
+            aria-disabled={busy || !canGoPrevious}
+            onClick={() => navigate("previous")}
+          >
+            <ChevronLeft aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="iconbtn practice-step"
+            aria-label="Next sentence"
+            title="Next sentence"
+            aria-disabled={busy || !canGoNext}
+            onClick={() => navigate("next")}
+          >
+            <ChevronRight aria-hidden="true" />
+          </button>
+        </div>
+        <span className="practice-deck">
+          {view && (
+            <>
+              <BookOpen size={16} aria-hidden="true" />
+              <span>
+                {view.name}
+                {view.review ? " · Review" : ""}
+              </span>
+            </>
+          )}
+        </span>
+        <span className="practice-position">{view?.card ? `${view.card.position} / ${view.total}` : ""}</span>
       </div>
       {!view ? (
         <div className="empty" role="status">
@@ -224,7 +267,7 @@ export function Practice({ id }: { id: string }) {
           <InlineError>{error}</InlineError>
           <div className="actions">
             {view.missed > 0 && (
-              <button className="btn primary" disabled={busy} onClick={() => load("start")}>
+              <button className="btn primary" disabled={busy} onClick={() => load({ review: "start" })}>
                 <RotateCcw size={16} />
                 Review missed sentences
               </button>
@@ -255,7 +298,7 @@ export function Practice({ id }: { id: string }) {
                     </span>
                   ))}
                 </div>
-                <div className="verdict" data-verdict={result.grade.verdict} role="status">
+                <div ref={verdict} className="verdict" data-verdict={result.grade.verdict} role="status" tabIndex={-1}>
                   {result.grade.verdict === "correct" ? <CheckCircle2 /> : <XCircle />}
                   <strong>
                     {result.mode === "none"
@@ -295,16 +338,32 @@ export function Practice({ id }: { id: string }) {
                     })}
                   </ol>
                 )}
-                <Button
-                  ref={next}
-                  disabled={busy}
-                  onClick={(e) => {
-                    if (e.detail < 2 && !locked.current) void load();
-                  }}
-                >
-                  {result.grade.verdict === "correct" ? "Next" : "Retry"}
-                  <CornerDownLeft size={15} />
-                </Button>
+                <InlineError>{error}</InlineError>
+                {(stale || canFinish || !correctResult) && (
+                  <div className="graded-actions">
+                    {stale ? (
+                      <Button variant="outline" disabled={busy} onClick={() => load()}>
+                        Reload sentence
+                      </Button>
+                    ) : canFinish ? (
+                      <Button ref={resultAction} disabled={busy} onClick={continueResult}>
+                        Finish
+                        <CornerDownLeft aria-hidden="true" />
+                      </Button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="textbtn retry-sentence"
+                        ref={resultAction}
+                        disabled={busy}
+                        onClick={continueResult}
+                      >
+                        Retry
+                        <CornerDownLeft size={15} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                )}
               </>
             ) : (
               <>
@@ -325,7 +384,11 @@ export function Practice({ id }: { id: string }) {
                   readOnly={busy}
                   data-feedback={answerFeedback}
                   onChange={(e) => {
-                    setAnswer(e.target.value);
+                    const value = e.target.value;
+                    const key = draftKey(view.card!.cursor);
+                    if (value) drafts.current.set(key, value);
+                    else drafts.current.delete(key);
+                    setAnswer(value);
                     requestId.current = "";
                     setError("");
                   }}
@@ -340,7 +403,7 @@ export function Practice({ id }: { id: string }) {
                 <InlineError>{error}</InlineError>
                 <div className="actions centered">
                   {stale ? (
-                    <button className="btn secondary" onClick={() => load("resume", view.card)}>
+                    <button className="btn secondary" onClick={() => load()}>
                       Reload sentence
                     </button>
                   ) : (

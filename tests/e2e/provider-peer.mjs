@@ -44,6 +44,17 @@ globalThis.fetch = async (input, init) => {
   let grade = { verdict: "correct", feedback: [] };
   if (body.includes("毎朝に、水に飲む。")) {
     grade = body.includes("Recheck every field") ? earlier : spoiler;
+  } else if (body.includes("公園へ行きました。")) {
+    grade = {
+      verdict: "retry",
+      feedback: [{
+        type: "correction",
+        quote: null,
+        occurrence: null,
+        replacement: null,
+        explanation: "The sentence describes a past trip to the park, while the prompt calls for a daily reading habit.",
+      }],
+    };
   }
   return Response.json({
     id: "resp_fixture",

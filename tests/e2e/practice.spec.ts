@@ -6,12 +6,12 @@ import { origin } from "./environment";
 const field = (page: Page) => page.getByRole("textbox", { name: "Japanese translation" });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
-async function expectPrompt(page: Page, index: number) {
+async function expectPrompt(page: Page, index: number, { draft = "", focused = true } = {}) {
   const card = starter.cards[index];
   await expect(page.getByRole("heading", { level: 1, name: card.english })).toBeVisible();
   await expect(field(page)).toBeEditable();
-  await expect(field(page)).toBeFocused();
-  await expect(field(page)).toHaveValue("");
+  if (focused) await expect(field(page)).toBeFocused();
+  await expect(field(page)).toHaveValue(draft);
   await expect(page.getByRole("heading", { name: "Accepted answers" })).toHaveCount(0);
   await expect(page.getByText(card.answers[0].text, { exact: true })).toHaveCount(0);
 }
@@ -23,7 +23,8 @@ async function expectStaticResult(page: Page, index: number, original: string, c
   expect(await page.locator(".original-answer").textContent()).toBe(original);
   await expect(page.getByRole("heading", { name: "Accepted answers" })).toHaveCount(0);
   if (!correct) await expect(page.getByText(card.answers[0].text, { exact: true })).toHaveCount(0);
-  await expect(button(page, correct ? "Next" : "Retry")).toBeFocused();
+  if (correct) await expect(page.locator(".exercise :focus")).toHaveText(/^(True|Finish)$/);
+  else await expect(button(page, "Retry")).toBeFocused();
 }
 
 test("the localhost alias accepts only same-origin actions", async ({ page }) => {
@@ -126,7 +127,7 @@ test("Japanese IME, held Enter, cross-device resume and the ten-card 60% origina
     release();
     await expectStaticResult(page, 0, original, true);
     await page.keyboard.down("Enter");
-    await expect(button(page, "Next")).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: /^True$/ })).toBeVisible();
     expect(submitted).toBe(1);
     await page.keyboard.up("Enter");
   } finally {
@@ -165,7 +166,10 @@ test("Japanese IME, held Enter, cross-device resume and the ten-card 60% origina
     await button(page, "Submit").click();
     await expectStaticResult(page, index, answer, true);
     if (index % 2) await page.keyboard.press("Enter");
-    else await button(page, "Next").click();
+    else {
+      await button(page, "Next sentence").click();
+      await field(page).focus();
+    }
     if (index === 1) {
       await expectPrompt(page, 2);
       await page.reload();
@@ -173,11 +177,19 @@ test("Japanese IME, held Enter, cross-device resume and the ten-card 60% origina
   }
   await expect(page.getByRole("heading", { name: "Deck complete" })).toBeVisible();
   await button(page, "Review missed sentences").click();
+  await expectPrompt(page, 1);
+  await expect(button(page, "Previous sentence")).toBeDisabled();
+  await button(page, "Next sentence").click();
+  await expectPrompt(page, 2, { focused: false });
+  await button(page, "Previous sentence").click();
+  await field(page).focus();
   for (const index of [1, 2, 3, 4]) {
     await expectPrompt(page, index);
-    await field(page).fill(starter.cards[index].answers[0].text);
+    const answer = starter.cards[index].answers[0].text;
+    await field(page).fill(answer);
     await button(page, "Submit").click();
-    await button(page, "Next").click();
+    await expectStaticResult(page, index, answer, true);
+    await page.keyboard.press("Enter");
   }
   await expect(page.getByRole("heading", { name: "Review complete" })).toBeVisible();
   await page.getByRole("link", { name: "View progress" }).click();
@@ -213,6 +225,80 @@ test("a stale tab keeps its answer and cannot grade the next card", async ({ pag
     .click();
   await expect(page.getByText("1 / 10", { exact: true })).toBeVisible();
   await expect(page.getByText("100%", { exact: true })).toBeVisible();
+});
+
+test("header arrows browse graded and ungraded sentences and keep drafts", async ({ page }, info) => {
+  await join(page);
+  const deck = { ...starter, name: "Sentence navigation", cards: starter.cards.slice(0, 3) };
+  const imported = await page.request.post("/api/action", {
+    headers: { origin },
+    data: { action: "deck.import", data: { deck } },
+  });
+  expect(imported.ok()).toBe(true);
+  await page.getByRole("button", { name: "Toggle light or dark theme" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.goto(`/practice/${(await imported.json()).id}`);
+  const header = page.locator(".practice-top");
+  const previous = button(page, "Previous sentence");
+  const next = button(page, "Next sentence");
+  const wrong = "わかりません。";
+
+  await expectPrompt(page, 0);
+  await expect(header.getByRole("link", { name: "Overview" })).toHaveCount(0);
+  await expect(previous).toBeDisabled();
+  await field(page).fill("最初の下書き");
+  await next.click();
+  await expectPrompt(page, 1, { focused: false });
+  await expect(next).toBeFocused();
+  await field(page).fill("二番目の下書き");
+  for (const width of [1280, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    const bar = (await header.boundingBox())!;
+    const left = (await previous.boundingBox())!;
+    const right = (await next.boundingBox())!;
+    expect(left.y).toBe(right.y);
+    expect(left.x).toBeCloseTo(bar.x, 0);
+    expect(right.x - left.x - left.width).toBeCloseTo(4, 0);
+    await page.screenshot({ path: info.outputPath(`sentence-navigation-${width}.png`) });
+  }
+  await next.click();
+  await expectPrompt(page, 2, { focused: false });
+  await expect(next).toBeDisabled();
+  await previous.click();
+  await expectPrompt(page, 1, { focused: false, draft: "二番目の下書き" });
+  await expect(header).toContainText("2 / 3");
+  await previous.click();
+  await expectPrompt(page, 0, { focused: false, draft: "最初の下書き" });
+
+  await field(page).fill(wrong);
+  await button(page, "Submit").click();
+  await expectStaticResult(page, 0, wrong, false);
+  await expect(previous).toBeDisabled();
+  await expect(page.locator(".exercise").getByRole("group", { name: "Sentence navigation" })).toHaveCount(0);
+  await next.click();
+  await expectPrompt(page, 1, { focused: false, draft: "二番目の下書き" });
+
+  const correct = deck.cards[1].answers[0].text;
+  await field(page).fill(correct);
+  await button(page, "Submit").click();
+  await expectStaticResult(page, 1, correct, true);
+  await next.click();
+  await expectPrompt(page, 2, { focused: false });
+  await field(page).fill(deck.cards[2].answers[0].text);
+  await button(page, "Submit").click();
+  await expectStaticResult(page, 2, deck.cards[2].answers[0].text, true);
+  await expect(next).toBeDisabled();
+  await previous.click();
+  await expectPrompt(page, 1, { focused: false });
+  await previous.click();
+  await expectPrompt(page, 0, { focused: false });
+  await field(page).fill(deck.cards[0].answers[0].text);
+  await button(page, "Submit").click();
+  await button(page, "Finish").click();
+  await expect(page.getByRole("heading", { name: "Deck complete" })).toBeVisible();
+  await expect(next).toBeDisabled();
+  await previous.click();
+  await expectPrompt(page, 2, { focused: false });
 });
 
 test("grading unavailable keeps the draft and allows an explicit switch to No AI", async ({ page }) => {

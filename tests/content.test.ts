@@ -118,6 +118,7 @@ test("fresh exercises keep independent original text and reuse the exact same in
   assert.deepEqual(JSON.parse(exercise), { english: cardB.english, references: cardB.answers.map(answer => answer.text), original });
   assert.ok(!prefix.includes(original));
   assert.ok(!exercise.includes(starterDeck.cards[0].english));
+  assert.deepEqual(JSON.parse(prefix.split("Grading v1 response schema\n")[1].split("\n\nExamples\n")[0]), gradingSchema);
   assert.equal(gradingPrefix(defaultTeaching), prefix);
   assert.notEqual(gradingPrefix("Use a conversational tone."), prefix);
   assert.ok(gradingPrefix("Use a conversational tone.").includes("Use a conversational tone."));
@@ -135,10 +136,13 @@ test("examples supplied to the grader demonstrate valid, self-contained correcti
   ]));
   assert.match(grades.get("お金でなですか")!.feedback[0].explanation, /お金で can mean .* while いくら asks for the amount/);
   assert.deepEqual(grades.get("トイェてで毒にいる")!.feedback.map(item => item.quote), ["トイェ", "毒にいる"]);
+  assert.equal(grades.get("今日は休みから家にいます。")!.feedback[0].replacement, "休みだ");
+  assert.equal(grades.get("これは静か部屋です")!.feedback[0].replacement, "静かな");
+  assert.deepEqual(grades.get("私は毎日、日本語を学んでいます。"), { verdict: "correct", feedback: [] });
+  assert.equal(grades.get("これは私の本です。")!.feedback[0].replacement, "あなた");
   for (const grade of grades.values()) {
     for (const item of grade.feedback) {
-      const edit = item.replacement === "" ? item.quote : item.replacement;
-      if (edit) assert.ok(item.explanation.includes(edit), item.explanation);
+      assert.equal(item.explanation.match(/[.!?](?:\s|$)/g)?.length, 1, item.explanation);
     }
   }
 });
@@ -196,7 +200,7 @@ test("annotation finds the second occurrence and handles spaces, adjoining edits
   ]);
 });
 
-test("grading rejects full answers and unanchored retry feedback while allowing local edits and clues", () => {
+test("grading accepts sentence-wide corrections and rejects whole-sentence quotes or revealed answers", () => {
   const original = "学校に勉強します。";
   const answers = [{ text: "学校で勉強します。", register: "polite", tip: null }] as const;
   const correction: Feedback = {
@@ -206,9 +210,14 @@ test("grading rejects full answers and unanchored retry feedback while allowing 
   const check = (item: Partial<Feedback>) =>
     validateGrade({ verdict: "retry", feedback: [{ ...correction, ...item }] }, original, answers);
   assert.equal(check({}).feedback[0].replacement, "で");
-  assert.equal(check({ quote: original, replacement: null }).feedback[0].replacement, null);
-  assert.throws(() => check({ quote: null, occurrence: null, replacement: null }), failsAt("/feedback/0/quote"));
-  assert.throws(() => check({ quote: original.slice(0, -1), replacement: "学校で学びます" }), failsAt("/feedback/0/replacement"));
+  assert.equal(check({ replacement: null }).feedback[0].quote, "に");
+  const wholeSentence = check({ quote: null, occurrence: null, replacement: null });
+  assert.equal(wholeSentence.verdict, "retry");
+  assert.deepEqual(annotateAnswer(original, wholeSentence.feedback), [{ text: original, markers: [], starts: [] }]);
+  assert.throws(() => check({ quote: null, occurrence: null }), failsAt("/feedback/0/replacement"));
+  assert.throws(() => check({ quote: null, occurrence: null, replacement: "" }), failsAt("/feedback/0/replacement"));
+  assert.throws(() => check({ quote: original, replacement: null }), failsAt("/feedback/0/quote"));
+  assert.throws(() => check({ quote: original.slice(0, -1), replacement: "学校で学びます" }), failsAt("/feedback/0/quote"));
   assert.throws(() => check({ replacement: "学校で勉強します" }), failsAt("/feedback/0/replacement"));
   assert.throws(() => check({ explanation: "Say 「学校 で、勉強します」。" }), failsAt("/feedback/0/explanation"));
 });

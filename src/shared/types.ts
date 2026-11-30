@@ -22,6 +22,7 @@ export type Settings = {
   selectedConnection: string | null;
 };
 export type Cursor = { cardId: string; revision: number; epoch: number; round: string; seq: number };
+export type PracticeStep = { cursor: Cursor; direction: "previous" | "next" | "retry" | "continue" };
 export type PracticeView = {
   deckId: string;
   name: string;
@@ -30,6 +31,7 @@ export type PracticeView = {
   missed: number;
   mode: Mode;
   review: boolean;
-  card: { english: string; cursor: Cursor } | null;
+  card: { english: string; cursor: Cursor; position: number; passed: boolean } | null;
+  completionCursor: Cursor | null;
 };
 export type Result = { kind: "result"; grade: Grade; switchedTo?: string; mode?: Mode };

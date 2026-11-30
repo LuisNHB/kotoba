@@ -116,7 +116,7 @@ test("import validation, editor order, durable card identities and independent U
   await expect(page.getByRole("heading", { name: deck.cards[1].english })).toBeVisible();
   await translation.fill(deck.cards[1].answers[0].text);
   await page.getByRole("button", { name: "Submit" }).click();
-  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("status").filter({ hasText: /^True$/ }).press("Enter");
   // The completed book card kept its identity when its position and variants changed.
   await expect(page.getByRole("heading", { name: "The train is coming." })).toBeVisible();
 

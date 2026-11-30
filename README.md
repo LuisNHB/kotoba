@@ -12,6 +12,8 @@ npm run setup
 npm run dev
 ```
 
+Use `npm run dev` when editing the app. It reloads source changes automatically. If you run `npm start` locally, run `npm run build` after source changes and restart the server to serve the new build.
+
 Setup prompts for the browser origin and creates a private `.env` with the database path and a credential encryption key. Run `npm run setup -- --yes` to accept the defaults. Edit `.env` to change the settings. Next.js development also loads overrides from `.env.local`.
 
 Open [localhost:3000](http://localhost:3000) and choose **Create an account**. Enter a username and a password of at least 12 characters. Once signed in, choose **Continue without AI** or connect a provider. If you choose a different loopback port in `APP_ORIGIN`, pass the matching port to Next.js, for example `npm run dev -- --port 3001`.

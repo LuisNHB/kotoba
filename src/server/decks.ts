@@ -140,9 +140,10 @@ export function catalogue(uid: string): DeckSummary[] {
 export function history(uid: string): DayCount[] {
   return sqlite
     .prepare(
-      `SELECT day,deckId,COUNT(*) count FROM (
-    SELECT local_day day,deck_id deckId FROM attempts WHERE user_id=? AND round='' AND correct=1
-  ) GROUP BY day,deckId ORDER BY day`,
+      `WITH passes AS (
+    SELECT local_day day,deck_id deckId,ROW_NUMBER() OVER (PARTITION BY card_id ORDER BY seq) pass
+    FROM attempts WHERE user_id=? AND round='' AND correct=1
+  ) SELECT day,deckId,COUNT(*) count FROM passes WHERE pass=1 GROUP BY day,deckId ORDER BY day`,
     )
     .all(uid) as DayCount[];
 }

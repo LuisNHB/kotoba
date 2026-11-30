@@ -111,22 +111,24 @@ export function validateGrade(value: unknown, original: string, answers: readonl
       throw new ContentError(`${path}/explanation`, "Explain the change in English.");
     }
     if ((item.quote === null) !== (item.occurrence === null)) {
-      throw new ContentError(`${path}/occurrence`, "A quoted substring needs an occurrence. An unanchored tip uses null for both fields.");
+      throw new ContentError(`${path}/occurrence`, "A quoted substring needs an occurrence. A sentence-wide note uses null for both fields.");
     }
-    if (item.quote === null && (grade.verdict === "retry" || item.replacement !== null)) {
-      throw new ContentError(`${path}/quote`, "Anchor the feedback to the part of the answer it addresses.");
+    if (item.quote === null && item.replacement !== null) {
+      throw new ContentError(`${path}/replacement`, "A drop-in replacement needs a quoted substring.");
     }
-    if (item.quote !== null && item.occurrence !== null && findAnchor(original, item.quote, item.occurrence) < 0) {
-      throw new ContentError(`${path}/quote`, "The quoted occurrence is missing from the original answer.");
+    if (item.quote !== null && item.occurrence !== null) {
+      if (findAnchor(original, item.quote, item.occurrence) < 0) {
+        throw new ContentError(`${path}/quote`, "The quoted occurrence is missing from the original answer.");
+      }
+      if (normalizeFeedbackText(item.quote) === originalText) {
+        throw new ContentError(`${path}/quote`, "Quote a fragment or use null for a sentence-wide note.");
+      }
     }
     if (item.replacement !== null && item.replacement.length > contentLimits.answer) {
       throw new ContentError(`${path}/replacement`, "The proposed replacement is too long.");
     }
     if (item.type === "correction" && item.quote !== null && item.quote === item.replacement) {
       throw new ContentError(`${path}/replacement`, "A proposed correction must change the quoted text.");
-    }
-    if (item.replacement !== null && item.quote !== null && normalizeFeedbackText(item.quote) === originalText) {
-      throw new ContentError(`${path}/replacement`, "Give a hint when the edit would replace the whole answer.");
     }
     for (const field of ["replacement", "explanation"] as const) {
       const text = item[field];

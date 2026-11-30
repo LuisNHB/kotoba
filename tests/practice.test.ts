@@ -85,6 +85,25 @@ test("an original pass with six first-time successes resumes immediately and rev
   assert.deepEqual(summary(), before);
   assert.deepEqual(decks.history(owner), days);
 });
+test("regrading a completed sentence keeps its first completion in progress history", async () => {
+  const owner = "learner";
+  const first = practice.openPractice(owner, id);
+  const answer = starterDeck.cards[0].answers[0].text;
+  await practice.submitAnswer(owner, submission(first, answer), noModel);
+  const progress = summary();
+  const days = decks.history(owner);
+
+  const second = practice.openPractice(owner, id);
+  const previous = practice.openPractice(owner, id, "resume", {
+    cursor: second.card!.cursor,
+    direction: "previous",
+  });
+  assert.equal(previous.card?.position, 1);
+  assert.equal(previous.card?.english, first.card?.english);
+  await practice.submitAnswer(owner, submission(previous, answer), noModel);
+  assert.deepEqual(summary(), progress);
+  assert.deepEqual(decks.history(owner), days);
+});
 test("No AI accepts listed answers only, and external grading short-circuits authored references", async () => {
   let view = practice.openPractice("learner", id);
   await assert.rejects(practice.submitAnswer("learner", submission(view, "  "), noModel));
@@ -104,6 +123,51 @@ test("No AI accepts listed answers only, and external grading short-circuits aut
   assert.equal(reply.grade.verdict, "correct");
   assert.equal(reply.grade.feedback[0].type, "tip");
   assert.equal("references" in reply, false);
+});
+
+test("bathroom question retries the misspellings and accepts the corrected answer without a final stop", async () => {
+  const owner = "learner";
+  const deckId = decks.importDeck(owner, {
+    ...starterDeck,
+    cards: [{
+      english: "Where is the bathroom?",
+      answers: [
+        { text: "トイレはどこですか。", register: "polite", tip: null },
+        { text: "お手洗いはどこですか。", register: "polite", tip: null },
+      ],
+    }],
+  });
+  database.sqlite.prepare("UPDATE users SET mode='external' WHERE id=?").run(owner);
+  const spelling = {
+    type: "correction" as const,
+    quote: "トレル",
+    occurrence: 1,
+    replacement: "トイレ",
+    explanation: "The loanword uses イレ after ト for the sounds in ‘toilet.’",
+  };
+  const particle = {
+    type: "correction" as const,
+    quote: "で",
+    occurrence: 1,
+    replacement: "は",
+    explanation: "The particle は marks the bathroom as the topic of the question.",
+  };
+  let view = practice.openPractice(owner, deckId);
+  for (const [original, feedback] of [
+    ["トレルでどこですか", [spelling, particle]],
+    ["トレルはどこですか", [spelling]],
+  ] as const) {
+    const retry: Grade = { verdict: "retry", feedback: [...feedback] };
+    const result = await practice.submitAnswer(owner, submission(view, original), async (_owner, job) => {
+      assert.equal(JSON.parse(job.input).original, original);
+      return { value: job.validate(retry) };
+    });
+    assert.deepEqual(result.grade, retry);
+    view = practice.openPractice(owner, deckId, "resume", { cursor: view.card!.cursor, direction: "retry" });
+  }
+  const result = await practice.submitAnswer(owner, submission(view, "トイレはどこですか"), noModel);
+  assert.deepEqual(result.grade, correct);
+  assert.equal(practice.openPractice(owner, deckId).card, null);
 });
 
 test("replayed results from before localized feedback preserve the verdict without revealing answers", async () => {

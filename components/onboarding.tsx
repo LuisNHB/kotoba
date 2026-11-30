@@ -33,7 +33,7 @@ export function Onboarding() {
         <Link href="/settings#connections">
           <Cloud />
           <strong>Connect an external AI</strong>
-          <span>Send the current exercise and teaching instructions to your provider.</span>
+          <span>Send the current exercise to your provider for feedback.</span>
         </Link>
       </div>
       <InlineError>{error}</InlineError>

@@ -3,7 +3,6 @@ import { drizzle } from "drizzle-orm/better-sqlite3";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { initialSchema } from "./initial-schema";
-import * as schema from "./schema";
 
 function connect() {
   const filename = process.env.KOTOBA_DB || "./data/study.sqlite";
@@ -22,4 +21,4 @@ function connect() {
 }
 const shared = globalThis as typeof globalThis & { kotobaDb?: Database.Database };
 export const sqlite = (shared.kotobaDb ??= connect());
-export const db = drizzle(sqlite, { schema });
+export const db = drizzle(sqlite);

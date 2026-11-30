@@ -1,5 +1,6 @@
 import { AppError, insist } from "../shared/errors";
 import { ContentError } from "../content";
+import { ProviderError } from "../providers/types";
 import { ZodError } from "zod";
 export async function readBody(request: Request) {
   insist(
@@ -45,14 +46,14 @@ export function errorResponse(e: unknown) {
     },
   );
 }
-export async function providerCall<T>(call: () => Promise<T>) {
+export async function providerCall<T>(call: () => T | Promise<T>) {
   try {
     return await call();
   } catch (e) {
     if (e instanceof AppError || e instanceof ContentError) throw e;
     // Public adapter errors only contain fixed application messages.
     throw new AppError(
-      e instanceof Error && e.name === "ProviderError"
+      e instanceof ProviderError
         ? e.message
         : "The AI connection is unavailable. Check its credentials and model, or try another grading mode.",
       503,

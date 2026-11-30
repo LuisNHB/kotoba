@@ -162,23 +162,6 @@ test("two learners own separate starter copies, deletion and appearance preferen
     await other.reload();
     await expect(other.locator("html")).toHaveAttribute("data-theme", "light");
 
-    await other.goto(origin + "/settings#teaching");
-    await page.goto(origin + "/settings#teaching");
-    const teaching = "Editable teaching instructions";
-    const original = await page.getByLabel(teaching).inputValue();
-    await other.getByLabel(teaching).fill("Explain in short English sentences.");
-    await other.getByRole("button", { name: "Save instructions" }).click();
-    await expect(other.getByText("Teaching instructions saved.")).toBeVisible();
-    await page.getByLabel(teaching).fill("Explain the main edit first.");
-    await page.getByRole("button", { name: "Save instructions" }).click();
-    await expect(page.getByText("Teaching instructions saved.")).toBeVisible();
-    await page.reload();
-    await expect(page.getByLabel(teaching)).toHaveValue("Explain the main edit first.");
-    await page.getByRole("button", { name: "Reset to default" }).click();
-    await page.getByRole("alertdialog").getByRole("button", { name: /Reset/ }).click();
-    await expect(page.getByLabel(teaching)).toHaveValue(original);
-    await other.reload();
-    await expect(other.getByLabel(teaching)).toHaveValue("Explain in short English sentences.");
     await page.goto(ownerEditor);
 
     await page.getByRole("button", { name: "Delete deck" }).click();

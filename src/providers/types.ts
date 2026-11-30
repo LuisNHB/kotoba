@@ -1,14 +1,11 @@
-export const apiKeyProviders = ["openai", "anthropic", "google", "deepseek", "xai", "openrouter"] as const;
-export type ApiKeyProvider = typeof apiKeyProviders[number];
-export type ProviderKind = ApiKeyProvider | "chatgpt";
-export const providerNames: Record<ApiKeyProvider, string> = {
+export const apiKeyProviders = ["openai", "anthropic", "google"] as const;
+export type ProviderKind = typeof apiKeyProviders[number];
+export const providerNames: Record<ProviderKind, string> = {
   openai: "OpenAI",
   anthropic: "Claude (Anthropic)",
   google: "Gemini (Google)",
-  deepseek: "DeepSeek",
-  xai: "Grok (xAI)",
-  openrouter: "OpenRouter",
 };
+export const connectionNameLimit = 64;
 export type ConnectionStatus = "ready" | "reconnect" | "disconnected";
 
 export type ModelChoice = {
@@ -22,19 +19,16 @@ export type PublicConnection = {
   kind: ProviderKind;
   name: string;
   model: string;
-  models: string[];
-  modelChoices: ModelChoice[];
+  models: Pick<ModelChoice, "id" | "label">[];
   enabled: boolean;
   status: ConnectionStatus;
-  position: number;
   maskedSecret: string;
 };
 
-export type ExternalTask = "grade" | "generate" | "review";
 export type ExternalRequest<T> = {
   connectionId?: string;
   model?: string;
-  task: ExternalTask;
+  task: "grade" | "generate" | "review";
   system: string;
   input: string;
   schema: object;
@@ -42,24 +36,12 @@ export type ExternalRequest<T> = {
   signal?: AbortSignal;
 };
 
-export type PlanSecret = {
-  type: "plan";
-  clientId: string;
-  subject: string;
-  accessToken?: string;
-  refreshToken?: string;
-  expiresAt?: number;
-  scope?: string;
-};
-export type Credential = PlanSecret | { type: "key"; key: string };
-
 // Only these fixed messages and codes may cross the HTTP/UI boundary. SDK errors
 // can include authorization headers, request bodies and the learner's answer.
 export class ProviderError extends Error {
   constructor(
     message: string,
-    public readonly reason: "setup" | "auth" | "quota" | "unavailable" | "format" | "denied" | "expired" =
-      "setup",
+    public readonly reason: "setup" | "auth" | "quota" | "unavailable" | "format" = "setup",
   ) {
     super(message);
     this.name = "ProviderError";

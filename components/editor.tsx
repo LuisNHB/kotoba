@@ -56,21 +56,18 @@ export function Editor({ initial = blankDeck }: { initial?: EditorDeck }) {
       cards: deck.cards.map((c) => ({ english: c.english, answers: c.answers })),
     };
     try {
-      const res = deck.id
-        ? await act<{ id: string }>("deck.save", {
-            id: deck.id,
-            version: deck.version,
-            ids: deck.cards.map((c) => c.id ?? null),
-            deck: content,
-          })
-        : await act<{ id: string }>("deck.import", { deck: content });
-      notify("Deck saved.");
-      if (!deck.id) router.replace("/decks/" + res.id);
-      else {
-        const response = await act<EditorDeck>("deck.read", { id: res.id });
-        setDeck(response);
+      if (deck.id) {
+        setDeck(await act<EditorDeck>("deck.save", {
+          id: deck.id,
+          version: deck.version,
+          ids: deck.cards.map((c) => c.id ?? null),
+          deck: content,
+        }));
+      } else {
+        const { id } = await act<{ id: string }>("deck.import", { deck: content });
+        router.replace("/decks/" + id);
       }
-      router.refresh();
+      notify("Deck saved.");
     } catch (e) {
       setError(errorText(e));
     } finally {

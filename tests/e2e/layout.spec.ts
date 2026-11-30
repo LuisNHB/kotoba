@@ -27,11 +27,11 @@ test("dark narrow-screen controls and feedback reflow when the usable viewport s
   await expect(page.getByRole("link", { name: "Create deck" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Import JSON" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Generate deck" })).toHaveCount(0);
-  const instructions = page.getByLabel("Editable teaching instructions");
-  await expect(instructions).toBeEditable();
-  await expect(instructions).toHaveCSS("background-color", "rgb(36, 36, 40)");
+  await expect(page.getByRole("heading", { name: "Grading instructions" })).toBeVisible();
+  await expect(page.locator("#teaching textarea")).toHaveCount(0);
   await page.getByText("External grading output contract", { exact: true }).click();
   await expect(page.getByText(/Grade one English-to-Japanese translation\./)).toBeVisible();
+  await expect(page.getByText(/optional tip for register alone/)).toBeVisible();
   await fitsViewport(page);
   await nav.getByRole("link", { name: "Decks" }).click();
   await expect(page.getByRole("button", { name: "Import JSON" })).toBeVisible();

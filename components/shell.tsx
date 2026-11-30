@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type MouseEvent } from "react";
 import { Sun, Moon, LogOut, LockKeyhole } from "lucide-react";
@@ -9,7 +9,19 @@ import { act, errorText } from "@/src/shared/client";
 import type { Settings } from "@/src/shared/types";
 import { notify } from "./ui/feedback";
 
-export function SiteHeader({ user }: { user: Settings | null }) {
+const mainNavigation = [
+  ["/", "Overview"],
+  ["/decks", "Decks"],
+  ["/progress", "Progress"],
+  ["/settings", "Settings"],
+] as const;
+
+function NavigationPending() {
+  const { pending } = useLinkStatus();
+  return pending ? <span className="nav-pending" aria-hidden="true" /> : null;
+}
+
+export function SiteHeader({ user }: { user: Pick<Settings, "id" | "username"> | null }) {
   const path = usePathname(),
     router = useRouter();
   const practice = path.startsWith("/practice/");
@@ -19,6 +31,28 @@ export function SiteHeader({ user }: { user: Settings | null }) {
     const channel = new BroadcastChannel("kotoba-account");
     channel.onmessage = () => location.reload();
     return () => channel.close();
+  }, [accountId]);
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "development" || !accountId) return;
+    const request = new AbortController();
+    const warmNavigation = () => {
+      // Next disables link prefetching in development. Warm its route compiler with ordinary GETs.
+      for (const [href] of mainNavigation) {
+        if (href === location.pathname) continue;
+        void fetch(href, { cache: "no-store", priority: "low", signal: request.signal })
+          .then((response) => response.arrayBuffer())
+          .catch(() => undefined);
+      }
+    };
+    const idle = typeof window.requestIdleCallback === "function";
+    const task = idle
+      ? window.requestIdleCallback(warmNavigation, { timeout: 500 })
+      : window.setTimeout(warmNavigation, 0);
+    return () => {
+      if (idle) window.cancelIdleCallback(task);
+      else window.clearTimeout(task);
+      request.abort();
+    };
   }, [accountId]);
   async function theme(event: MouseEvent<HTMLButtonElement>) {
     try {
@@ -45,12 +79,7 @@ export function SiteHeader({ user }: { user: Settings | null }) {
         <Wordmark />
         {user && (
           <nav aria-label="Main navigation">
-            {[
-              ["/", "Overview"],
-              ["/decks", "Decks"],
-              ["/progress", "Progress"],
-              ["/settings", "Settings"],
-            ].map(([href, label]) => (
+            {mainNavigation.map(([href, label]) => (
               <Link
                 key={href}
                 href={href}
@@ -59,6 +88,7 @@ export function SiteHeader({ user }: { user: Settings | null }) {
                 }
               >
                 {label}
+                <NavigationPending />
               </Link>
             ))}
           </nav>

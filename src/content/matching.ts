@@ -1,5 +1,10 @@
 import type { Answer, Feedback, Grade } from "./types";
 
+export function englishPromptKey(text: string): string {
+  return text.normalize("NFC").toLowerCase().replace(/[.!?\s]+$/u, "")
+    .trim().replace(/\s+/gu, " ").replace(/[’‘]/gu, "'");
+}
+
 export function normalizeAnswer(text: string): string {
   return text.normalize("NFC").trim().replace(/[\p{Zs}\t\r\n]/gu, "").replace(/[。.]$/u, "");
 }

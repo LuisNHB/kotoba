@@ -13,8 +13,6 @@ const env = {
   KOTOBA_DB: database,
   KOTOBA_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
   NEXT_TELEMETRY_DISABLED: "1",
-  OPENAI_PLAN_APPROVED: "false",
-  OPENAI_PLAN_LOCAL: "false",
 };
 const next = createRequire(import.meta.url).resolve("next/dist/bin/next");
 const mode = process.env.KOTOBA_E2E_PRODUCTION === "1" ? "start" : "dev";

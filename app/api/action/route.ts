@@ -5,23 +5,21 @@ import {
   changePreferences,
   register,
   revokeSession,
-  saveTeaching,
   settings,
   throttle,
 } from "@/src/server/accounts";
-import { deleteDeck, importDeck, updateDeck, readDeck } from "@/src/server/decks";
+import { deleteDeck, importDeck, updateDeck, saveGeneratedDeck } from "@/src/server/decks";
 import { openPractice, submitAnswer } from "@/src/server/practice";
 import { errorResponse, providerCall, readBody } from "@/src/server/http";
 import { AppError, insist } from "@/src/shared/errors";
-import { deckDifficulties, validateGeneratedDeck } from "@/src/content";
+import { deckDifficulties } from "@/src/content";
 import { generateBatch, batchSize } from "@/src/shared/generation";
-import { sqlite } from "@/src/server/db";
 import * as provider from "@/src/providers";
-import { apiKeyProviders } from "@/src/providers/types";
+import { apiKeyProviders, connectionNameLimit } from "@/src/providers/types";
 
 export const runtime = "nodejs";
 const key = z.string().min(1).max(160),
-  name = z.string().trim().min(1).max(80);
+  name = z.string().trim().min(1).max(connectionNameLimit);
 const level = z.enum(deckDifficulties);
 const cursor = z.object({
   cardId: key,
@@ -40,7 +38,7 @@ const batch = z.object({
   model: key,
 });
 async function dispatch(request: Request) {
-  checkOrigin(request, { loopbackAliases: true });
+  checkOrigin(request);
   const { action, data } = z
     .object({ action: z.string(), data: z.record(z.string(), z.unknown()).default({}) })
     .parse(await readBody(request));
@@ -74,19 +72,13 @@ async function dispatch(request: Request) {
       changePreferences(uid, patch);
       return settings(uid);
     }
-    case "teaching":
-      saveTeaching(uid, z.string().nullable().parse(data.text));
-      return settings(uid);
-    case "deck.read":
-      return readDeck(uid, key.parse(data.id));
     case "deck.import":
       return { id: importDeck(uid, data.deck) };
     case "deck.save": {
       const { id, ids, version } = z
         .object({ id: key, ids: z.array(key.nullable()).max(500), version: z.int().positive() })
         .parse(data);
-      updateDeck(uid, id, data.deck, ids, version);
-      return { id };
+      return updateDeck(uid, id, data.deck, ids, version);
     }
     case "deck.delete":
       deleteDeck(uid, key.parse(data.id));
@@ -148,18 +140,18 @@ async function dispatch(request: Request) {
       break;
     case "provider.order": {
       const ids = z.array(key).max(100).parse(data.ids);
-      await providerCall(async () => provider.reorderConnections(uid, ids));
+      await providerCall(() => provider.reorderConnections(uid, ids));
       break;
     }
     case "provider.disconnect":
     case "provider.remove": {
       const id = key.parse(data.id);
-      const outcome = await providerCall(() =>
+      await providerCall(() =>
         action === "provider.remove"
           ? provider.removeConnection(uid, id)
           : provider.disconnectConnection(uid, id),
       );
-      return { connections: provider.listConnections(uid), ...outcome };
+      break;
     }
     case "generate.batch": {
       const spec = batch.parse(data);
@@ -181,23 +173,7 @@ async function dispatch(request: Request) {
     }
     case "generate.finish": {
       const spec = z.object({ id: z.uuid(), difficulty: level, count: z.int().min(1).max(100) }).parse(data);
-      const deck = validateGeneratedDeck(data.deck, spec);
-      return sqlite
-        .transaction(() => {
-          const prior = sqlite
-            .prepare("SELECT deck_id FROM generated_jobs WHERE user_id=? AND id=?")
-            .get(uid, spec.id) as { deck_id: string | null } | undefined;
-          if (prior) {
-            insist(prior.deck_id, "The generated deck was deleted.", 409);
-            return { id: prior.deck_id };
-          }
-          const id = importDeck(uid, deck);
-          sqlite
-            .prepare("INSERT INTO generated_jobs (id,user_id,deck_id) VALUES (?,?,?)")
-            .run(spec.id, uid, id);
-          return { id };
-        })
-        .immediate();
+      return { id: saveGeneratedDeck(uid, spec, data.deck) };
     }
     default:
       throw new AppError("Unknown action.", 404);

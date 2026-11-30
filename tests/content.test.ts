@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  annotateAnswer, ContentError, contentLimits, deckSchema, defaultTeaching, findAnchor,
-  findReference, gradeInput, gradingPrefix, gradingSchema, matchGrade, normalizeAnswer,
+  annotateAnswer, ContentError, contentLimits, deckSchema, findAnchor,
+  findReference, gradeInput, gradingInstructions, gradingPrefix, gradingSchema, matchGrade, normalizeAnswer,
   starterDeck, toProviderSchema, validateDeck, validateGeneratedDeck, validateGenerationReview,
   validateGrade, type Feedback,
 } from "../src/content";
@@ -111,7 +111,7 @@ test("an inference schema is derived from its canonical structure without mutati
 });
 
 test("fresh exercises keep independent original text and reuse the exact same instructions", () => {
-  const prefix = gradingPrefix(defaultTeaching);
+  const prefix = gradingPrefix;
   const [, cardB] = starterDeck.cards;
   const original = "  これは　Alexの本です。 ";
   const exercise = gradeInput(cardB.english, cardB.answers, original);
@@ -119,13 +119,13 @@ test("fresh exercises keep independent original text and reuse the exact same in
   assert.ok(!prefix.includes(original));
   assert.ok(!exercise.includes(starterDeck.cards[0].english));
   assert.deepEqual(JSON.parse(prefix.split("Grading v1 response schema\n")[1].split("\n\nExamples\n")[0]), gradingSchema);
-  assert.equal(gradingPrefix(defaultTeaching), prefix);
-  assert.notEqual(gradingPrefix("Use a conversational tone."), prefix);
-  assert.ok(gradingPrefix("Use a conversational tone.").includes("Use a conversational tone."));
+  assert.ok(prefix.startsWith(gradingInstructions + "\n\n"));
+  assert.match(gradingInstructions, /accept standard kana and loanwords/);
+  assert.match(gradingInstructions, /optional tip for register alone/);
 });
 
 test("examples supplied to the grader demonstrate valid, self-contained corrections", () => {
-  const prefix = gradingPrefix("Use a conversational tone.");
+  const prefix = gradingPrefix;
   const examples = JSON.parse(prefix.split("\n\nExamples\n").at(-1)!) as {
     original: string;
     references: string[];

@@ -1,6 +1,6 @@
 import Ajv2020 from "ajv/dist/2020.js";
 import type { ErrorObject, ValidateFunction } from "ajv";
-import { containsReference, findAnchor, normalizeAnswer, normalizeFeedbackText } from "./matching";
+import { containsReference, englishPromptKey, findAnchor, normalizeAnswer, normalizeFeedbackText } from "./matching";
 import { deckSchema, gradingSchema, generationReviewSchema } from "./schemas";
 import type { Answer, Deck, Difficulty, GenerationReview, Grade } from "./types";
 
@@ -148,8 +148,7 @@ export function validateGrade(value: unknown, original: string, answers: readonl
 // 覚ます (or its past 覚ました) shares the bare ます suffix, so that suffix alone is insufficient.
 const explicitPoliteEnding = /(?:です|でした|でしょう|ください|ましょう|ません(?:でした)?|(?:し|てい|でい|あり|やり|ござい|でき|ておき|[\p{Script=Han}][いきぎちにびみりえけげせぜてでねべめれ])ま(?:す|した))(?:よね|[かよね])?[。.!?！？]*$/u;
 
-export function correctGeneratedRegisters(value: unknown): Deck {
-  const deck = validateDeck(value);
+function correctGeneratedRegisters(deck: Deck): Deck {
   return {
     ...deck,
     cards: deck.cards.map((card) => ({
@@ -163,8 +162,13 @@ export function correctGeneratedRegisters(value: unknown): Deck {
   };
 }
 
-export function validateGeneratedDeck(value: unknown, requested: { difficulty: Difficulty; count: number }): Deck {
-  const deck = validateDeck(value);
+export function validateGeneratedDeck(
+  value: unknown,
+  requested: { difficulty: Difficulty; count: number },
+  { correctRegisters = false } = {},
+): Deck {
+  const parsed = validateDeck(value);
+  const deck = correctRegisters ? correctGeneratedRegisters(parsed) : parsed;
   if (deck.difficulty !== requested.difficulty) throw new ContentError("/difficulty", `Expected ${requested.difficulty}.`);
   if (deck.cards.length !== requested.count) throw new ContentError("/cards", `Expected ${requested.count} sentences, received ${deck.cards.length}.`);
   const prompts = new Map<string, number>();
@@ -176,7 +180,7 @@ export function validateGeneratedDeck(value: unknown, requested: { difficulty: D
         throw new ContentError(`${path}/answers/${index}/register`, "The sentence has a polite ending. Tag this variant polite or provide a natural variant in the requested register.");
       }
     });
-    const key = card.english.normalize("NFC").trim().replace(/\s+/gu, " ").replace(/[.!?]+$/u, "").replace(/[’‘]/gu, "'").toLowerCase();
+    const key = englishPromptKey(card.english);
     if (prompts.has(key)) throw new ContentError(`${path}/english`, `Repeats the prompt on card ${prompts.get(key)}.`);
     prompts.set(key, i + 1);
   });

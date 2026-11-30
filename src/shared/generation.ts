@@ -1,7 +1,7 @@
 import {
   ContentError,
-  correctGeneratedRegisters,
   deckSchema,
+  englishPromptKey,
   generationInstructions,
   generationReviewSchema,
   reviewInstructions,
@@ -12,15 +12,15 @@ import {
 } from "../content";
 import { insist } from "./errors";
 
-export type BatchSpec = { topic: string; difficulty: Difficulty; count: number; previous: string[] };
+type BatchSpec = { topic: string; difficulty: Difficulty; count: number; previous: string[] };
 export type ModelJob = { task: "generate" | "review"; system: string; input: string; schema: object };
-export type GenerateModel = (job: ModelJob, validate: (value: unknown) => unknown) => Promise<unknown>;
+type GenerateModel = <T>(job: ModelJob, validate: (value: unknown) => T) => Promise<T>;
 export const batchSize = 4;
 export async function generateBatch(spec: BatchSpec, model: GenerateModel): Promise<Deck> {
   insist(spec.topic.trim().length > 0 && spec.topic.length <= 400, "Enter a topic of up to 400 characters.");
   insist(Number.isInteger(spec.count) && spec.count >= 1 && spec.count <= batchSize, "Invalid batch size.");
   // The full set guards uniqueness. Only send recent prompt text that fits comfortably in the model's context.
-  const earlier = new Set(spec.previous.map(englishKey));
+  const earlier = new Set(spec.previous.map(englishPromptKey));
   const excludeEnglish: string[] = [];
   let remaining = 4_000;
   for (const prompt of spec.previous.toReversed()) {
@@ -40,9 +40,9 @@ export async function generateBatch(spec: BatchSpec, model: GenerateModel): Prom
         repair,
       };
       const validate = (value: unknown) => {
-        const candidate = validateGeneratedDeck(correctGeneratedRegisters(value), spec);
+        const candidate = validateGeneratedDeck(value, spec, { correctRegisters: true });
         candidate.cards.forEach((c, i) => {
-          if (earlier.has(englishKey(c.english)))
+          if (earlier.has(englishPromptKey(c.english)))
             throw new ContentError(
               "/cards/" + i + "/english",
               `This prompt repeats an earlier batch: ${c.english}`,
@@ -50,17 +50,12 @@ export async function generateBatch(spec: BatchSpec, model: GenerateModel): Prom
         });
         return candidate;
       };
-      deck = validate(
-        await model(
-          {
-            task: "generate",
-            system: generationInstructions,
-            input: JSON.stringify(payload),
-            schema: deckSchema,
-          },
-          validate,
-        ),
-      );
+      deck = await model({
+        task: "generate",
+        system: generationInstructions,
+        input: JSON.stringify(payload),
+        schema: deckSchema,
+      }, validate);
       // A well-formed mistranslation needs a content repair, using the reviewer's precise diagnosis.
       const review = await model(
         {
@@ -82,13 +77,4 @@ export async function generateBatch(spec: BatchSpec, model: GenerateModel): Prom
     }
   }
   throw new Error("Deck generation failed.");
-}
-function englishKey(text: string) {
-  return text
-    .normalize("NFC")
-    .toLowerCase()
-    .replace(/[.!?\s]+$/u, "")
-    .trim()
-    .replace(/\s+/gu, " ")
-    .replace(/[’‘]/gu, "'");
 }

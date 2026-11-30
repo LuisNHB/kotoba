@@ -2,7 +2,7 @@ export const initialSchema = `
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, password_hash TEXT NOT NULL,
   mode TEXT NOT NULL DEFAULT 'none' CHECK(mode IN ('none','external')), onboarded INTEGER NOT NULL DEFAULT 0,
-  theme TEXT NOT NULL DEFAULT 'light' CHECK(theme IN ('light','dark')), teaching TEXT,
+  theme TEXT NOT NULL DEFAULT 'light' CHECK(theme IN ('light','dark')),
   selected_connection TEXT, active_deck TEXT, active_review TEXT NOT NULL DEFAULT '', epoch INTEGER NOT NULL DEFAULT 0
 );
 
@@ -51,10 +51,6 @@ CREATE TABLE IF NOT EXISTS provider_connections (
   status TEXT NOT NULL DEFAULT 'ready'
 );
 CREATE INDEX IF NOT EXISTS providers_owner ON provider_connections(user_id, position);
-CREATE TABLE IF NOT EXISTS oauth_states (
-  state TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  session_hash TEXT NOT NULL, payload TEXT NOT NULL, expires INTEGER NOT NULL
-);
 CREATE TABLE IF NOT EXISTS generated_jobs (
   id TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   deck_id TEXT REFERENCES decks(id) ON DELETE SET NULL, PRIMARY KEY(user_id, id)

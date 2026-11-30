@@ -1,17 +1,15 @@
 "use client";
 import { useState } from "react";
 import { ArrowUp, ArrowDown, KeyRound, RefreshCw, Unplug, Trash2 } from "lucide-react";
-import { apiKeyProviders, providerNames, type PublicConnection } from "@/src/providers/types";
-import type { getPlanAvailability } from "@/src/providers/oauth";
+import { apiKeyProviders, connectionNameLimit, providerNames, type PublicConnection } from "@/src/providers/types";
 import { act, errorText } from "@/src/shared/client";
 import { Decision, InlineError, notify } from "./ui/feedback";
 type Props = {
   connections: PublicConnection[];
   setConnections: (v: PublicConnection[]) => void;
-  plan: ReturnType<typeof getPlanAvailability>;
   onChange: () => void;
 };
-export function Connections({ connections, setConnections, plan, onChange }: Props) {
+export function Connections({ connections, setConnections, onChange }: Props) {
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [confirm, setConfirm] = useState<{ id: string; action: "remove" | "disconnect" } | null>(null);
@@ -19,17 +17,13 @@ export function Connections({ connections, setConnections, plan, onChange }: Pro
     setBusy(true);
     setError("");
     try {
-      const r = await act<{ connections: PublicConnection[]; revocationConfirmed?: boolean }>(
+      const r = await act<{ connections: PublicConnection[] }>(
         "provider." + action,
         data,
       );
       setConnections(r.connections);
       onChange();
-      notify(
-        r.revocationConfirmed === false
-          ? "Disconnected here. Check the provider’s access settings to confirm revocation."
-          : message,
-      );
+      notify(message);
       return true;
     } catch (e) {
       setError(errorText(e));
@@ -48,7 +42,7 @@ export function Connections({ connections, setConnections, plan, onChange }: Pro
     <section id="connections" className="panel setting">
       <h2>External connections</h2>
       <p>
-        External grading sends the teaching instructions, English sentence, references and your answer. If
+        External grading sends the grading instructions, English sentence, references and your answer. If
         your selected connection fails, kotoba tries enabled connections in the order below. A metered key can
         incur charges automatically.
       </p>
@@ -58,7 +52,7 @@ export function Connections({ connections, setConnections, plan, onChange }: Pro
             <div>
               <strong>{c.name}</strong>
               <p>
-                {c.kind === "chatgpt" ? "ChatGPT plan" : providerNames[c.kind] + " API key"}{" "}
+                {providerNames[c.kind] + " API key"}{" "}
                 · {c.status} {c.maskedSecret}
               </p>
             </div>
@@ -101,7 +95,7 @@ export function Connections({ connections, setConnections, plan, onChange }: Pro
                 onChange={(e) => perform("update", { id: c.id, model: e.target.value }, "Model verified.")}
               >
                 {c.models.map((m) => (
-                  <option key={m}>{m}</option>
+                  <option key={m.id} value={m.id}>{m.id}</option>
                 ))}
               </select>
             </label>
@@ -126,30 +120,22 @@ export function Connections({ connections, setConnections, plan, onChange }: Pro
             >
               <label>
                 Connection name
-                <input name="name" defaultValue={c.name} required maxLength={80} />
+                <input name="name" defaultValue={c.name} required maxLength={connectionNameLimit} />
               </label>
-              {c.kind !== "chatgpt" && (
-                <label>
-                  Replacement API key
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    name="key"
-                    placeholder="Enter a new key to replace the saved one"
-                  />
-                </label>
-              )}
+              <label>
+                Replacement API key
+                <input
+                  type="password"
+                  autoComplete="off"
+                  name="key"
+                  placeholder="Enter a new key to replace the saved one"
+                />
+              </label>
               <button className="btn secondary" disabled={busy}>
                 Save connection
               </button>
             </form>
           </details>
-          {c.kind === "chatgpt" && c.status !== "ready" && plan.available && (
-            <form method="post" action="/api/oauth/start">
-              <input type="hidden" name="connectionId" value={c.id} />
-              <button className="btn secondary">Reconnect ChatGPT</button>
-            </form>
-          )}
           <div className="actions">
             <button
               className="textbtn"
@@ -195,7 +181,7 @@ export function Connections({ connections, setConnections, plan, onChange }: Pro
         <div className="form-grid">
           <label>
             Connection name
-            <input name="name" placeholder="e.g. Personal API" maxLength={80} required />
+            <input name="name" placeholder="e.g. Personal API" maxLength={connectionNameLimit} required />
           </label>
           <label>
             Provider
@@ -213,22 +199,6 @@ export function Connections({ connections, setConnections, plan, onChange }: Pro
           {busy ? "Checking…" : "Verify and save"}
         </button>
       </form>
-      <h3>Sign in with ChatGPT</h3>
-      <p className="help">{plan.reason}</p>
-      {plan.setupUrl ? (
-        <a className="btn secondary" href={plan.setupUrl}>Open Kotoba on 127.0.0.1</a>
-      ) : (
-        <form method="post" action="/api/oauth/start">
-          <button className="btn secondary" disabled={!plan.available || busy} data-oai-siwc-button="true">
-            Continue with ChatGPT
-          </button>
-        </form>
-      )}
-      {connections.some((c) => c.kind === "chatgpt") && (
-        <a className="textbtn" href="https://chatgpt.com/settings/usage" rel="noreferrer">
-          Manage ChatGPT usage
-        </a>
-      )}
       <InlineError>{error}</InlineError>
       <Decision
         open={!!confirm}

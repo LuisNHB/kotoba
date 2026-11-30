@@ -237,6 +237,13 @@ button:disabled {
   height: 3px;
   background: var(--accent);
 }
+.nav-pending {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: var(--accent);
+  opacity: 0.45;
+}
 .header-tools {
   margin-left: auto;
   display: flex;

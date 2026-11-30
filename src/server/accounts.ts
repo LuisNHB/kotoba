@@ -1,17 +1,19 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { hash, verify } from "@node-rs/argon2";
-import { and, eq, sql } from "drizzle-orm";
-import { db, sqlite } from "./db";
-import { users } from "./schema";
+import { and, eq, gt, inArray, lte, sql } from "drizzle-orm";
+import { db } from "./db";
+import { loginLimits, providerConnections, sessions, users } from "./schema";
 import { importDeck } from "./decks";
-import { defaultTeaching, starterDeck } from "../content";
+import { starterDeck } from "../content";
+import { apiKeyProviders } from "../providers/types";
 import { insist } from "../shared/errors";
 import type { Settings } from "../shared/types";
 
-export const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 const life = 14 * 24 * 60 * 60 * 1000;
 const hashOptions = { memoryCost: 65536, timeCost: 3, parallelism: 1 };
 let dummy: Promise<string> | undefined;
+
 export async function register(username: string, password: string) {
   const name = username.trim();
   insist(
@@ -20,71 +22,67 @@ export async function register(username: string, password: string) {
   );
   insist(password.length >= 12 && password.length <= 256, "Choose a password with 12–256 characters.");
   const passwordHash = await hash(password, hashOptions);
-  return sqlite
-    .transaction(() => {
-      insist(
-        !db.select({ id: users.id }).from(users).where(eq(users.username, name)).get(),
-        "That username is already in use.",
-      );
-      const id = randomUUID();
-      db.insert(users).values({ id, username: name, passwordHash }).run();
-      importDeck(id, starterDeck);
-      return id;
-    })
-    .immediate();
+  return db.transaction((tx) => {
+    insist(
+      !tx.select({ id: users.id }).from(users).where(eq(users.username, name)).get(),
+      "That username is already in use.",
+    );
+    const id = randomUUID();
+    tx.insert(users).values({ id, username: name, passwordHash }).run();
+    importDeck(id, starterDeck, tx);
+    return id;
+  }, { behavior: "immediate" });
 }
+
 export function throttle(key: string, max: number) {
-  const now = Date.now(),
-    bucket = digest(key);
-  const attempts = sqlite
-    .transaction(() => {
-      sqlite.prepare("DELETE FROM login_limits WHERE expires<=?").run(now);
-      return (
-        sqlite
-          .prepare(
-            `INSERT INTO login_limits VALUES (?,1,?) ON CONFLICT(bucket)
-      DO UPDATE SET attempts=attempts+1 RETURNING attempts`,
-          )
-          .get(bucket, now + 10 * 60 * 1000) as { attempts: number }
-      ).attempts;
-    })
-    .immediate();
+  const now = Date.now();
+  const bucket = digest(key);
+  const { attempts } = db.transaction((tx) => {
+    tx.delete(loginLimits).where(lte(loginLimits.expires, now)).run();
+    return tx.insert(loginLimits).values({ bucket, attempts: 1, expires: now + 10 * 60 * 1000 })
+      .onConflictDoUpdate({ target: loginLimits.bucket, set: { attempts: sql`${loginLimits.attempts}+1` } })
+      .returning({ attempts: loginLimits.attempts }).get();
+  }, { behavior: "immediate" });
   insist(attempts <= max, "Too many attempts. Try again in ten minutes.", 429);
 }
+
 export async function authenticate(username: string, password: string) {
-  const name = username.trim().toLowerCase();
-  throttle("username:" + name, 12);
-  const user = db.select().from(users).where(eq(users.username, username.trim())).get();
+  const name = username.trim();
+  const bucket = "username:" + name.toLowerCase();
+  throttle(bucket, 12);
+  const user = db.select({ id: users.id, passwordHash: users.passwordHash })
+    .from(users).where(eq(users.username, name)).get();
   const target = user?.passwordHash ?? (await (dummy ??= hash(randomBytes(32), hashOptions)));
   const valid = await verify(target, password);
   insist(valid && user, "The username or password is incorrect.", 401);
-  sqlite.prepare("DELETE FROM login_limits WHERE bucket=?").run(digest("username:" + name));
+  db.delete(loginLimits).where(eq(loginLimits.bucket, digest(bucket))).run();
   return user.id;
 }
+
 export function newSession(uid: string) {
   const token = randomBytes(32).toString("base64url");
-  const expires = Date.now() + life;
-  sqlite.prepare("DELETE FROM sessions WHERE expires<=?").run(Date.now());
-  sqlite.prepare("INSERT INTO sessions VALUES (?,?,?)").run(digest(token), uid, expires);
+  const now = Date.now();
+  const expires = now + life;
+  db.delete(sessions).where(lte(sessions.expires, now)).run();
+  db.insert(sessions).values({ digest: digest(token), userId: uid, expires }).run();
   return { token, expires };
 }
+
+const settingFields = {
+  id: users.id,
+  username: users.username,
+  mode: users.mode,
+  theme: users.theme,
+  onboarded: users.onboarded,
+  selectedConnection: users.selectedConnection,
+};
+
 export function settings(uid: string): Settings {
-  const row = db
-    .select({
-      id: users.id,
-      username: users.username,
-      mode: users.mode,
-      theme: users.theme,
-      onboarded: users.onboarded,
-      teaching: users.teaching,
-      selectedConnection: users.selectedConnection,
-    })
-    .from(users)
-    .where(eq(users.id, uid))
-    .get();
+  const row = db.select(settingFields).from(users).where(eq(users.id, uid)).get();
   insist(row, "Sign in to continue.", 401);
-  return { ...row, teaching: row.teaching ?? defaultTeaching };
+  return row;
 }
+
 export function changePreferences(
   uid: string,
   patch: Partial<Pick<Settings, "mode" | "theme" | "selectedConnection">>,
@@ -92,22 +90,16 @@ export function changePreferences(
   if (patch.mode !== undefined)
     insist(patch.mode === "none" || patch.mode === "external", "Choose a valid grading mode.");
   if (patch.theme !== undefined) insist(["light", "dark"].includes(patch.theme), "Choose a valid theme.");
-  if (patch.selectedConnection)
-    insist(
-      sqlite
-        .prepare(
-          "SELECT 1 FROM provider_connections WHERE id=? AND user_id=? AND enabled=1 AND status='ready'",
-        )
-        .get(patch.selectedConnection, uid),
-      "Choose an enabled connection.",
-    );
-  if (patch.mode === "external")
-    insist(
-      sqlite
-        .prepare("SELECT 1 FROM provider_connections WHERE user_id=? AND enabled=1 AND status='ready'")
-        .get(uid),
-      "Connect a provider first.",
-    );
+  if (patch.selectedConnection || patch.mode === "external") {
+    const ready = db.select({ id: providerConnections.id }).from(providerConnections).where(and(
+      eq(providerConnections.userId, uid),
+      eq(providerConnections.enabled, true),
+      eq(providerConnections.status, "ready"),
+      inArray(providerConnections.kind, apiKeyProviders),
+      patch.selectedConnection ? eq(providerConnections.id, patch.selectedConnection) : undefined,
+    )).get();
+    insist(ready, patch.selectedConnection ? "Choose an enabled connection." : "Connect a provider first.");
+  }
   db.update(users)
     .set({
       ...patch,
@@ -119,33 +111,21 @@ export function changePreferences(
     .where(eq(users.id, uid))
     .run();
 }
-export function saveTeaching(uid: string, value: string | null) {
-  insist(
-    value === null || (typeof value === "string" && value.trim().length > 0 && value.length <= 8000),
-    "Enter teaching instructions of up to 8,000 characters.",
-  );
-  db.update(users)
-    .set({ teaching: value, epoch: sql`${users.epoch}+1` })
-    .where(eq(users.id, uid))
-    .run();
-}
+
 export function lookupSession(token: string | undefined) {
   if (!token || token.length !== 43) return null;
   const sessionHash = digest(token);
-  const record = sqlite
-    .prepare("SELECT user_id FROM sessions WHERE digest=? AND expires>?")
-    .get(sessionHash, Date.now()) as { user_id: string } | undefined;
-  return record ? { user: settings(record.user_id), sessionHash } : null;
+  const row = db.select({ ...settingFields, activeDeck: users.activeDeck }).from(sessions)
+    .innerJoin(users, eq(users.id, sessions.userId))
+    .where(and(eq(sessions.digest, sessionHash), gt(sessions.expires, Date.now()))).get();
+  if (!row) return null;
+  const { activeDeck, ...user } = row;
+  return { user, sessionHash, activeDeck };
 }
+
 export function revokeSession(hash: string, uid: string) {
-  sqlite
-    .transaction(() => {
-      sqlite.prepare("DELETE FROM sessions WHERE digest=? AND user_id=?").run(hash, uid);
-      sqlite.prepare("DELETE FROM oauth_states WHERE session_hash=? AND user_id=?").run(hash, uid);
-      db.update(users)
-        .set({ epoch: sql`${users.epoch}+1` })
-        .where(and(eq(users.id, uid)))
-        .run();
-    })
-    .immediate();
+  db.transaction((tx) => {
+    tx.delete(sessions).where(and(eq(sessions.digest, hash), eq(sessions.userId, uid))).run();
+    tx.update(users).set({ epoch: sql`${users.epoch}+1` }).where(eq(users.id, uid)).run();
+  }, { behavior: "immediate" });
 }

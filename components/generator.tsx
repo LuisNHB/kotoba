@@ -20,7 +20,7 @@ export function Generator({ connections }: { connections: PublicConnection[] }) 
   const choices = connections
     .filter((c) => c.enabled && c.status === "ready")
     .flatMap((c) =>
-      c.modelChoices.map((m) => ({ value: JSON.stringify([c.id, m.id]), label: c.name + " · " + m.label })),
+      c.models.map((m) => ({ value: JSON.stringify([c.id, m.id]), label: c.name + " · " + m.label })),
     );
   const selected = value || choices[0]?.value || "";
   async function generate(e: React.FormEvent<HTMLFormElement>) {

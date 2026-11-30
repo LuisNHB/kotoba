@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { sqlite } from "./db";
+import { and, asc, count, countDistinct, desc, eq, exists, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { db } from "./db";
+import { attempts, cards, decks, reviewCards, reviewRuns, users } from "./schema";
 import { ownedDeck } from "./decks";
-import { settings } from "./accounts";
 import {
   findReference,
   matchGrade,
@@ -10,68 +11,69 @@ import {
   gradingPrefix,
   gradingSchema,
   validateGrade,
-  type Answer,
   type Grade,
-  type Mode,
 } from "../content";
 import { AppError, insist } from "../shared/errors";
 import type { Cursor, PracticeStep, PracticeView, Result } from "../shared/types";
 import { requestExternal } from "../providers";
 
-type Active = { active_deck: string | null; active_review: string; epoch: number; mode: Mode };
-type Exercise = {
-  id: string;
-  english: string;
-  answers: string;
-  revision: number;
-  seq: number;
-  passed: number;
-};
-type Attempt = {
-  id: string;
-  user_id: string;
-  deck_id: string;
-  card_id: string;
-  revision: number;
-  epoch: number;
-  round: string;
-  seq: number;
-  original: string;
-  result: string | null;
-};
-function active(uid: string) {
-  return sqlite
-    .prepare("SELECT active_deck,active_review,epoch,mode FROM users WHERE id=?")
-    .get(uid) as Active;
+type Database = Pick<typeof db, "select" | "update">;
+type Attempt = typeof attempts.$inferSelect;
+
+function active(database: Database, uid: string) {
+  const state = database.select({
+    deckId: users.activeDeck,
+    round: users.activeReview,
+    epoch: users.epoch,
+    mode: users.mode,
+    selectedConnection: users.selectedConnection,
+  }).from(users).where(eq(users.id, uid)).get();
+  insist(state, "Sign in to continue.", 401);
+  return state;
 }
-function exercises(uid: string, deckId: string, round: string) {
-  return sqlite
-    .prepare(
-      `SELECT c.id,c.english,c.answers,c.revision,COUNT(a.correct) seq,COALESCE(MAX(a.correct),0) passed
-    FROM cards c JOIN decks d ON d.id=c.deck_id
-    LEFT JOIN attempts a ON a.card_id=c.id AND a.round=? AND a.user_id=d.user_id AND a.correct IS NOT NULL
-    WHERE d.user_id=? AND d.id=? AND (?='' OR EXISTS (SELECT 1 FROM review_cards r WHERE r.run_id=? AND r.card_id=c.id))
-    GROUP BY c.id ORDER BY c.position`,
-    )
-    .all(round, uid, deckId, round, round) as Exercise[];
+type Active = ReturnType<typeof active>;
+
+function exercises(database: Database, uid: string, deckId: string, round: string, cardId?: string) {
+  return database.select({
+    id: cards.id,
+    english: cards.english,
+    answers: sql<string>`${cards.answers}`,
+    revision: cards.revision,
+    seq: count(attempts.correct),
+    passed: sql<number>`coalesce(max(${attempts.correct}), 0)`,
+  }).from(cards)
+    .innerJoin(decks, and(eq(decks.id, cards.deckId), eq(decks.userId, uid)))
+    .leftJoin(attempts, and(
+      eq(attempts.cardId, cards.id), eq(attempts.round, round), eq(attempts.userId, uid), isNotNull(attempts.correct),
+    ))
+    .where(and(
+      eq(decks.id, deckId),
+      cardId ? eq(cards.id, cardId) : undefined,
+      round ? exists(database.select({ cardId: reviewCards.cardId }).from(reviewCards).where(and(
+        eq(reviewCards.runId, round), eq(reviewCards.cardId, cards.id),
+      ))) : undefined,
+    )).groupBy(cards.id).orderBy(asc(cards.position));
 }
-function missedCount(uid: string, deckId: string) {
-  return (
-    sqlite
-      .prepare(
-        "SELECT COUNT(DISTINCT card_id) n FROM attempts WHERE user_id=? AND deck_id=? AND round='' AND seq=0 AND correct=0",
-      )
-      .get(uid, deckId) as { n: number }
-  ).n;
+
+function firstMisses(uid: string, deckId: string) {
+  return and(
+    eq(attempts.userId, uid), eq(attempts.deckId, deckId), eq(attempts.round, ""),
+    eq(attempts.seq, 0), eq(attempts.correct, false),
+  );
 }
+
+function missedCount(database: Database, uid: string, deckId: string) {
+  return database.select({ n: countDistinct(attempts.cardId) })
+    .from(attempts).where(firstMisses(uid, deckId)).get()!.n;
+}
+
 function matchesRound(state: Active, deckId: string, round: string) {
-  return state && state.active_deck === deckId && state.active_review === round;
+  return state.deckId === deckId && state.round === round;
 }
-function makeView(uid: string, deckId: string, step?: PracticeStep): PracticeView {
-  const { name } = ownedDeck(uid, deckId);
-  const state = active(uid);
-  const round = state.active_review;
-  const rows = exercises(uid, deckId, round);
+
+function makeView(database: Database, uid: string, deckId: string, name: string, state: Active, step?: PracticeStep): PracticeView {
+  const { round } = state;
+  const rows = exercises(database, uid, deckId, round).all();
   let index = rows.findIndex((card) => !card.passed);
   if (step) {
     // Navigation issues a fresh cursor when grading preferences change.
@@ -88,7 +90,7 @@ function makeView(uid: string, deckId: string, step?: PracticeStep): PracticeVie
   }
   const card = rows[index];
   const last = rows.at(-1);
-  const cursorFor = (exercise: Exercise): Cursor => ({
+  const cursorFor = (exercise: (typeof rows)[number]): Cursor => ({
     cardId: exercise.id,
     revision: exercise.revision,
     seq: exercise.seq,
@@ -102,7 +104,7 @@ function makeView(uid: string, deckId: string, step?: PracticeStep): PracticeVie
     review: !!round,
     total: rows.length,
     completed: rows.filter((c) => c.passed).length,
-    missed: missedCount(uid, deckId),
+    missed: missedCount(database, uid, deckId),
     card: card
       ? {
           english: card.english,
@@ -120,99 +122,93 @@ export function openPractice(
   review: "start" | "resume" | "original" = "resume",
   step?: PracticeStep,
 ): PracticeView {
-  return sqlite
-    .transaction(() => {
-      if (step) return makeView(uid, deckId, step);
-      ownedDeck(uid, deckId);
-      const state = active(uid);
-      let round = state.active_deck === deckId && review === "resume" ? state.active_review : "";
-      if (review === "start") {
-        insist(
-          exercises(uid, deckId, "").every((c) => c.passed) && missedCount(uid, deckId) > 0,
-          "Finish the deck to review missed sentences.",
-        );
-        round = randomUUID();
-        sqlite
-          .prepare("INSERT INTO review_runs (id,deck_id,started_at) VALUES (?,?,?)")
-          .run(round, deckId, Date.now());
-        sqlite
-          .prepare(
-            `INSERT INTO review_cards SELECT ?,card_id FROM attempts
-        WHERE user_id=? AND deck_id=? AND round='' AND seq=0 AND correct=0`,
-          )
-          .run(round, uid, deckId);
-      }
-      if (
-        review === "resume" &&
-        state.active_deck !== deckId &&
-        exercises(uid, deckId, "").every((c) => c.passed)
-      ) {
-        const latest = sqlite
-          .prepare("SELECT id FROM review_runs WHERE deck_id=? ORDER BY started_at DESC,rowid DESC LIMIT 1")
-          .get(deckId) as { id: string } | undefined;
-        if (latest && exercises(uid, deckId, latest.id).some((c) => !c.passed)) round = latest.id;
-      }
-      if (state.active_deck !== deckId || state.active_review !== round) {
-        sqlite
-          .prepare("UPDATE users SET active_deck=?,active_review=?,epoch=epoch+1 WHERE id=?")
-          .run(deckId, round, uid);
-      }
-      return makeView(uid, deckId);
-    })
-    .immediate();
+  return db.transaction((tx) => {
+    const { name } = ownedDeck(uid, deckId, tx);
+    const state = active(tx, uid);
+    if (step) return makeView(tx, uid, deckId, name, state, step);
+    let round = state.deckId === deckId && review === "resume" ? state.round : "";
+    if (review === "start") {
+      insist(
+        exercises(tx, uid, deckId, "").all().every((c) => c.passed) && missedCount(tx, uid, deckId) > 0,
+        "Finish the deck to review missed sentences.",
+      );
+      round = randomUUID();
+      tx.insert(reviewRuns).values({ id: round, deckId, startedAt: Date.now() }).run();
+      tx.insert(reviewCards).select(tx.select({
+        runId: sql<string>`${round}`.as("run_id"),
+        cardId: attempts.cardId,
+      }).from(attempts).where(firstMisses(uid, deckId))).run();
+    }
+    if (review === "resume" && state.deckId !== deckId && exercises(tx, uid, deckId, "").all().every((c) => c.passed)) {
+      const latest = tx.select({ id: reviewRuns.id }).from(reviewRuns).where(eq(reviewRuns.deckId, deckId))
+        .orderBy(desc(reviewRuns.startedAt), sql`rowid desc`).get();
+      if (latest && exercises(tx, uid, deckId, latest.id).all().some((c) => !c.passed)) round = latest.id;
+    }
+    if (!matchesRound(state, deckId, round)) {
+      state.epoch++;
+      state.deckId = deckId;
+      state.round = round;
+      tx.update(users).set({ activeDeck: deckId, activeReview: round, epoch: state.epoch })
+        .where(eq(users.id, uid)).run();
+    }
+    return makeView(tx, uid, deckId, name, state);
+  }, { behavior: "immediate" });
 }
-function currentCard(uid: string, deckId: string, turn: Cursor) {
-  const state = active(uid);
+
+function currentCard(database: Database, uid: string, deckId: string, turn: Cursor) {
+  const state = active(database, uid);
   insist(
     matchesRound(state, deckId, turn.round) && state.epoch === turn.epoch,
     "Practice changed. Reload the current sentence.",
     409,
   );
-  const card = exercises(uid, deckId, turn.round).find((c) => c.id === turn.cardId);
+  const card = exercises(database, uid, deckId, turn.round, turn.cardId).get();
   insist(
     card && card.revision === turn.revision && card.seq === turn.seq,
     "This sentence changed or was already graded. Reload it.",
     409,
   );
-  return { card, mode: state.mode, answers: JSON.parse(card.answers) as Answer[] };
+  return { card, mode: state.mode, selected: state.selectedConnection };
 }
-function stored(uid: string, id: string) {
-  return sqlite.prepare("SELECT * FROM attempts WHERE id=? AND user_id=?").get(id, uid) as
-    Attempt | undefined;
+
+function ownedAttempt(uid: string, id: string) {
+  return and(eq(attempts.id, id), eq(attempts.userId, uid));
 }
+
+function stored(database: Database, uid: string, id: string) {
+  return database.select().from(attempts).where(ownedAttempt(uid, id)).get();
+}
+
 function attemptCursor(row: Attempt): Cursor {
-  return { cardId: row.card_id, revision: row.revision, seq: row.seq, epoch: row.epoch, round: row.round };
+  return { cardId: row.cardId, revision: row.revision, seq: row.seq, epoch: row.epoch, round: row.round };
 }
+
 function readStoredResult(stored: string): Result {
-  const { kind, mode, grade, switchedTo, localizedFeedback } =
+  const { mode, grade, switchedTo, localizedFeedback } =
     JSON.parse(stored) as Result & { localizedFeedback?: true };
   // Older results may contain reference answers or feedback that rewrites the sentence.
   return {
-    kind,
     mode,
     grade: localizedFeedback ? grade : { ...grade, feedback: [] },
     ...(switchedTo ? { switchedTo } : {}),
   };
 }
-function finish(uid: string, id: string, result: Result & { mode: Mode }) {
-  return sqlite
-    .transaction(() => {
-      const row = stored(uid, id);
-      insist(row, "The submission expired. Reload the sentence.", 409);
-      if (row.result) return readStoredResult(row.result);
-      currentCard(uid, row.deck_id, attemptCursor(row));
-      sqlite
-        .prepare("UPDATE attempts SET mode=?,correct=?,result=? WHERE id=? AND user_id=?")
-        .run(
-          result.mode,
-          result.grade.verdict === "correct" ? 1 : 0,
-          JSON.stringify({ ...result, localizedFeedback: true }),
-          id,
-          uid,
-        );
-      return result;
-    })
-    .immediate();
+function writeResult(database: Database, uid: string, id: string, result: Result) {
+  database.update(attempts).set({
+    correct: result.grade.verdict === "correct",
+    result: JSON.stringify({ ...result, localizedFeedback: true }),
+  }).where(ownedAttempt(uid, id)).run();
+  return result;
+}
+
+function finish(uid: string, id: string, result: Result) {
+  return db.transaction((tx) => {
+    const row = stored(tx, uid, id);
+    insist(row, "The submission expired. Reload the sentence.", 409);
+    if (row.result) return readStoredResult(row.result);
+    currentCard(tx, uid, row.deckId, attemptCursor(row));
+    return writeResult(tx, uid, id, result);
+  }, { behavior: "immediate" });
 }
 function localDay(timeZone: string) {
   try {
@@ -256,81 +252,52 @@ export async function submitAnswer(
   );
   // Namespace client idempotency IDs by authenticated account.
   const storageId = uid + ":" + id;
-  const prepared = sqlite
-    .transaction(() => {
-      const prev = stored(uid, storageId);
-      if (prev) {
-        insist(
-          prev.original === answer &&
-            prev.deck_id === deckId &&
-            JSON.stringify(attemptCursor(prev)) ===
-              JSON.stringify({
-                cardId: cursor.cardId,
-                revision: cursor.revision,
-                seq: cursor.seq,
-                epoch: cursor.epoch,
-                round: cursor.round,
-              }),
-          "This submission has already been used.",
-          409,
-        );
-        if (prev.result) return { saved: readStoredResult(prev.result) };
-      }
-      const { card, mode, answers } = currentCard(uid, deckId, cursor);
-      if (!prev) {
-        sqlite
-          .prepare("DELETE FROM attempts WHERE user_id=? AND correct IS NULL AND created_at<?")
-          .run(uid, Date.now() - 3600 * 1000);
-        sqlite
-          .prepare(
-            `INSERT INTO attempts(id,user_id,deck_id,card_id,revision,epoch,round,seq,mode,original,local_day,created_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-          )
-          .run(
-            storageId,
-            uid,
-            deckId,
-            card.id,
-            card.revision,
-            cursor.epoch,
-            cursor.round,
-            cursor.seq,
-            mode,
-            answer,
-            localDay(timeZone),
-            Date.now(),
-          );
-      }
-      const hit = findReference(answers, answer);
-      if (mode === "none" || hit) {
-        const grade: Grade =
-          mode === "none" ? { verdict: hit ? "correct" : "retry", feedback: [] } : matchGrade(hit!, answers);
-        return {
-          saved: finish(uid, storageId, {
-            kind: "result",
-            mode,
-            grade,
-          }),
-        };
-      }
-      const prefs = settings(uid);
-      return {
-        selected: prefs.selectedConnection,
-        system: gradingPrefix(prefs.teaching),
-        input: gradeInput(card.english, answers, answer),
-        answers,
-      };
-    })
-    .immediate();
+  const prepared = db.transaction((tx) => {
+    const prev = stored(tx, uid, storageId);
+    if (prev) {
+      insist(
+        prev.original === answer && prev.deckId === deckId &&
+        prev.cardId === cursor.cardId && prev.revision === cursor.revision && prev.seq === cursor.seq &&
+        prev.epoch === cursor.epoch && prev.round === cursor.round,
+        "This submission has already been used.",
+        409,
+      );
+      if (prev.result) return { saved: readStoredResult(prev.result) };
+    }
+    const { card, mode, selected } = currentCard(tx, uid, deckId, cursor);
+    if (!prev) {
+      const now = Date.now();
+      tx.delete(attempts).where(and(
+        eq(attempts.userId, uid), isNull(attempts.correct), lt(attempts.createdAt, now - 3600 * 1000),
+      )).run();
+      tx.insert(attempts).values({
+        id: storageId, userId: uid, deckId, cardId: card.id, revision: card.revision,
+        epoch: cursor.epoch, round: cursor.round, seq: cursor.seq, mode,
+        original: answer, localDay: localDay(timeZone), createdAt: now,
+      }).run();
+    }
+    const answers: (typeof cards.$inferSelect)["answers"] = JSON.parse(card.answers);
+    const hit = findReference(answers, answer);
+    if (mode === "none" || hit) {
+      const grade: Grade =
+        mode === "none" ? { verdict: hit ? "correct" : "retry", feedback: [] } : matchGrade(hit!, answers);
+      return { saved: writeResult(tx, uid, storageId, { mode, grade }) };
+    }
+    return {
+      selected,
+      input: gradeInput(card.english, answers, answer),
+      answers,
+    };
+  }, { behavior: "immediate" });
   if (prepared.saved) return prepared.saved;
-  const { system, input, selected, answers } = prepared;
+  const { input, selected, answers } = prepared;
   const inflight = flights.get(storageId);
   if (inflight) return inflight;
   const run = (async () => {
     const validate = (value: unknown) => validateGrade(value, answer, answers);
     const response = await grader(uid, {
       task: "grade",
-      system,
+      system: gradingPrefix,
       input,
       schema: gradingSchema,
       validate,
@@ -338,7 +305,6 @@ export async function submitAnswer(
     });
     signal?.throwIfAborted();
     return finish(uid, storageId, {
-      kind: "result",
       mode: "external",
       grade: validate(response.value),
       ...(response.switchedTo ? { switchedTo: response.switchedTo } : {}),

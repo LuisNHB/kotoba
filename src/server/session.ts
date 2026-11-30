@@ -1,11 +1,12 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { cache } from "react";
 import { lookupSession, newSession } from "./accounts";
 import { insist } from "../shared/errors";
 
 const loopbackHosts = ["localhost", "127.0.0.1", "[::1]"];
 
-export function siteOrigin() {
+function siteOrigin() {
   const url = new URL(process.env.APP_ORIGIN || "http://localhost:3000");
   const loopback = loopbackHosts.includes(url.hostname);
   if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) {
@@ -16,9 +17,9 @@ export function siteOrigin() {
 const secure = () => siteOrigin().startsWith("https:");
 const cookieName = () => (secure() ? "__Host-kotoba" : "kotoba");
 const cookieOptions = () => ({ httpOnly: true, sameSite: "lax" as const, secure: secure(), path: "/" });
-export async function getSession() {
+export const getSession = cache(async () => {
   return lookupSession((await cookies()).get(cookieName())?.value);
-}
+});
 export async function requireUser() {
   const session = await getSession();
   if (!session) redirect("/");
@@ -34,10 +35,10 @@ export async function signIn(uid: string) {
 export async function clearCookie() {
   (await cookies()).set(cookieName(), "", { ...cookieOptions(), maxAge: 0 });
 }
-export function checkOrigin(request: Request, { loopbackAliases = false } = {}) {
+export function checkOrigin(request: Request) {
   const origin = request.headers.get("origin");
   const site = new URL(siteOrigin());
-  if (loopbackAliases && site.protocol === "http:") {
+  if (site.protocol === "http:") {
     const port = site.port ? `:${site.port}` : "";
     const target = request.headers.get("host")?.toLowerCase();
     // Each loopback hostname has its own session and browser storage.

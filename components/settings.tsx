@@ -1,47 +1,29 @@
 "use client";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { BookCheck, Cloud, Moon, Sun } from "lucide-react";
 import type { PublicConnection } from "@/src/providers/types";
-import type { getPlanAvailability } from "@/src/providers/oauth";
 import type { Mode } from "@/src/content/types";
-import { fixedInstructions } from "@/src/content/prompts";
-import { gradingSchema } from "@/src/content/schemas";
 import type { Settings as UserSettings } from "@/src/shared/types";
 import { changeTheme, getTheme, subscribeToTheme } from "@/src/shared/appearance";
 import { act, errorText } from "@/src/shared/client";
 import { Connections } from "./connections";
-import { Decision, InlineError, notify } from "./ui/feedback";
+import { InlineError } from "./ui/feedback";
 export function SettingsPanel({
   initial,
   initialConnections,
-  plan,
-  outcome,
+  children,
 }: {
   initial: UserSettings;
   initialConnections: PublicConnection[];
-  plan: ReturnType<typeof getPlanAvailability>;
-  outcome?: string;
+  children: ReactNode;
 }) {
   const [user, setUser] = useState(initial),
     [connections, setConnections] = useState(initialConnections),
-    [text, setText] = useState(initial.teaching),
-    [error, setError] = useState(""),
-    [reset, setReset] = useState(false),
-    [saving, setSaving] = useState(false);
+    [error, setError] = useState("");
   const router = useRouter();
   const theme = useSyncExternalStore(subscribeToTheme, getTheme, () => initial.theme);
   const ready = connections.filter((c) => c.enabled && c.status === "ready");
-  useEffect(() => {
-    const messages: Record<string, string> = {
-      connected: "ChatGPT connection verified.",
-      denied: "Authorization was declined.",
-      expired: "Authorization expired. Connect again.",
-      failed: "ChatGPT authorization failed. Check your plan and registration.",
-      unavailable: "Plan authorization is unavailable.",
-    };
-    if (outcome && Object.hasOwn(messages, outcome)) notify(messages[outcome], "authorization");
-  }, [outcome]);
   const prefs = useCallback(
     async (patch: object) => {
       setError("");
@@ -66,21 +48,6 @@ export function SettingsPanel({
     }
     await prefs({ mode });
   }
-  async function save(value: string | null) {
-    setSaving(true);
-    setError("");
-    try {
-      const next = await act<UserSettings>("teaching", { text: value });
-      setUser(next);
-      setText(next.teaching);
-      router.refresh();
-      notify(value === null ? "Default teaching instructions restored." : "Teaching instructions saved.");
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setSaving(false);
-    }
-  }
   return (
     <div className="page-wrap">
       <div className="page-heading">
@@ -91,7 +58,7 @@ export function SettingsPanel({
           {[
             ["grading", "Grading mode"],
             ["connections", "External connections"],
-            ["teaching", "Teaching instructions"],
+            ["teaching", "Grading instructions"],
             ["appearance", "Appearance"],
           ].map(([id, name]) => (
             <a key={id} href={"#" + id}>
@@ -148,30 +115,9 @@ export function SettingsPanel({
           <Connections
             connections={connections}
             setConnections={setConnections}
-            plan={plan}
             onChange={() => router.refresh()}
           />
-          <section className="panel setting" id="teaching">
-            <h2>Teaching instructions</h2>
-            <p>These instructions guide what the AI accepts and how it explains corrections.</p>
-            <label>
-              Editable teaching instructions
-              <textarea rows={11} maxLength={8000} value={text} onChange={(e) => setText(e.target.value)} />
-            </label>
-            <div className="actions">
-              <button className="btn primary" disabled={saving} onClick={() => save(text)}>
-                Save instructions
-              </button>
-              <button className="btn secondary" disabled={saving} onClick={() => setReset(true)}>
-                Reset to default
-              </button>
-            </div>
-            <details>
-              <summary>External grading output contract</summary>
-              <p className="prewrap">{fixedInstructions}</p>
-              <pre>{JSON.stringify(gradingSchema, null, 2)}</pre>
-            </details>
-          </section>
+          {children}
           <section className="panel setting" id="appearance">
             <h2>Appearance</h2>
             <div className="actions">
@@ -190,14 +136,6 @@ export function SettingsPanel({
           </section>
         </div>
       </div>
-      <Decision
-        open={reset}
-        onOpenChange={setReset}
-        title="Restore default instructions?"
-        description="This replaces the teaching instructions saved in your account."
-        confirm="Reset instructions"
-        onConfirm={() => save(null)}
-      />
     </div>
   );
 }

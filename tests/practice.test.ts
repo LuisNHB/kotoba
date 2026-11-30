@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import type { PracticeView } from "../src/shared/types";
-import { defaultTeaching, starterDeck, type Grade } from "../src/content";
+import { gradingPrefix, starterDeck, type Grade } from "../src/content";
 import { generateBatch, type ModelJob } from "../src/shared/generation";
 
 let database: typeof import("../src/server/db"), accounts: typeof import("../src/server/accounts");
@@ -43,12 +43,9 @@ test("an original pass with six first-time successes resumes immediately and rev
     if (i % 3 === 0) {
       const wrong = submission(view, "わかりません。");
       const miss = await practice.submitAnswer(owner, wrong, noModel);
-      assert.equal(miss.kind, "result");
-      if (miss.kind === "result") {
-        assert.equal(miss.grade.verdict, "retry");
-        assert.deepEqual(miss.grade.feedback, []);
-        assert.equal("references" in miss, false);
-      }
+      assert.equal(miss.grade.verdict, "retry");
+      assert.deepEqual(miss.grade.feedback, []);
+      assert.equal("references" in miss, false);
       assert.deepEqual(await practice.submitAnswer(owner, wrong, noModel), miss);
       view = practice.openPractice(owner, id);
       assert.equal(view.card?.english, card.english);
@@ -160,6 +157,7 @@ test("bathroom question retries the misspellings and accepts the corrected answe
     const retry: Grade = { verdict: "retry", feedback: [...feedback] };
     const result = await practice.submitAnswer(owner, submission(view, original), async (_owner, job) => {
       assert.equal(JSON.parse(job.input).original, original);
+      assert.equal(job.system, gradingPrefix);
       return { value: job.validate(retry) };
     });
     assert.deepEqual(result.grade, retry);
@@ -176,6 +174,7 @@ test("replayed results from before localized feedback preserve the verdict witho
   const references = starterDeck.cards[0].answers;
   database.sqlite.prepare("UPDATE attempts SET result=? WHERE id=?").run(JSON.stringify({
     ...result,
+    kind: "result",
     references,
     grade: {
       verdict: "retry",
@@ -227,7 +226,7 @@ test("a failed grader has no verdict and retrying an unlisted answer can earn fu
   assert.deepEqual(r[0], r[1]);
   assert.equal(calls, 1);
   assert.equal(summary().firstCorrect, 1);
-  assert.equal((await practice.submitAnswer("learner", input, noModel)).kind, "result");
+  assert.deepEqual(await practice.submitAnswer("learner", input, noModel), r[0]);
 });
 test("deck switch or card removal during a slow external response cannot record a verdict", async () => {
   const uid = "learner";
@@ -280,7 +279,9 @@ test("stable card IDs keep completion through editing and reordering, removal ch
     english: "I drink tea.",
     answers: [{ text: "お茶を飲みます。", register: "polite", tip: null }],
   });
-  decks.updateDeck(uid, id, file, [...revised.cards.slice(0, -1).map((c) => c.id!), null], revised.version!);
+  const saved = decks.updateDeck(uid, id, file, [...revised.cards.slice(0, -1).map((c) => c.id!), null], revised.version!);
+  assert.equal(saved.version, revised.version! + 1);
+  assert.deepEqual(saved, decks.readDeck(uid, id));
   assert.equal(summary().completed, 0);
   assert.equal(summary().total, 10);
   assert.throws(() => decks.importDeck(uid, { ...file, schemaVersion: 2 }));
@@ -289,7 +290,7 @@ test("stable card IDs keep completion through editing and reordering, removal ch
   assert.notEqual(copy, id);
   assert.deepEqual(decks.exportDeck(uid, copy), file);
 });
-test("registration enforces unique usernames; salts, sessions, teaching and starter copies remain private", async () => {
+test("registration enforces unique usernames and keeps salts, sessions and starter copies private", async () => {
   const uid = await accounts.register("ReaderOne", "an-example-passphrase");
   await assert.rejects(accounts.register("readerone", "an-example-passphrase"), /username is already in use/);
   const other = await accounts.register("ReaderTwo", "an-example-passphrase");
@@ -307,10 +308,6 @@ test("registration enforces unique usernames; salts, sessions, teaching and star
   assert.throws(() => practice.openPractice(other, first.id));
   assert.throws(() => decks.updateDeck(other, first.id, content, [], 1));
   assert.deepEqual(content, starterDeck);
-  accounts.saveTeaching(uid, "Practice Japanese.");
-  assert.equal(accounts.settings(other).teaching, defaultTeaching);
-  accounts.saveTeaching(uid, null);
-  assert.equal(accounts.settings(uid).teaching, defaultTeaching);
   decks.deleteDeck(uid, first.id);
   assert.equal(await accounts.authenticate("readerone", "an-example-passphrase"), uid);
   assert.equal(decks.catalogue(uid).length, 0);
@@ -334,9 +331,9 @@ test("semantic review repairs a schema-valid mistranslation and rejects unresolv
   const result = await generateBatch(spec, async (job, validate) => {
     tasks.push(job);
     if (job.task === "generate") return validate(passes++ === 0 ? wrong : sample);
-    return {
+    return validate({
       reviews: [{ card: 1, issue: passes === 1 ? "The Japanese says that someone sleeps at night." : null }],
-    };
+    });
   });
   assert.deepEqual(result, sample);
   assert.deepEqual(
@@ -374,7 +371,7 @@ test("deck generation fixes a mislabeled polite ending before review without rew
       return validate(raw);
     }
     assert.deepEqual(JSON.parse(job.input).cards[0].answers[0], { ...answer, register: "polite" });
-    return { reviews: [{ card: 1, issue: null }] };
+    return validate({ reviews: [{ card: 1, issue: null }] });
   });
   assert.deepEqual(deck.cards[0].answers[0], { ...answer, register: "polite" });
   assert.equal(raw.cards[0].answers[0].register, "neutral");

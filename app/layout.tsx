@@ -34,7 +34,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <a className="skip" href="#main">
           Skip to content
         </a>
-        <SiteHeader user={user ?? null} />
+        <SiteHeader user={user ? { id: user.id, username: user.username } : null} />
         <main id="main" tabIndex={-1}>
           {children}
         </main>

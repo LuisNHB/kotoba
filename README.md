@@ -20,8 +20,6 @@ Open [localhost:3000](http://localhost:3000) and choose **Create an account**. E
 
 SQLite creates a fresh database at `./data/study.sqlite` when the app opens it. If your existing configuration sets `KOTOBA_DB` to an older database, update it to a new path for a fresh start.
 
-For local ChatGPT plan access, run `npm run setup:chatgpt` and start Kotoba with the printed command. Create or open your Kotoba session at the printed `127.0.0.1` address, then choose **Continue with ChatGPT** in Settings.
-
 ## Run with Docker Compose
 
 ```sh
@@ -38,7 +36,7 @@ Open [localhost:3000](http://localhost:3000). Compose reads `.env` and stores SQ
 3. Start with `npm start` behind a TLS reverse proxy. Bind the Node listener to an internal interface where appropriate, for example `npm start -- --hostname 127.0.0.1`. Anyone who can reach the site can register, so restrict access to your intended audience if the site is private. Disable request body and query-string logging at the proxy. If the proxy overwrites `X-Real-IP` on every request, set `KOTOBA_TRUST_PROXY=true` to apply per-IP login throttling alongside the username limit.
 4. Back up SQLite with its online backup API or `sqlite3 /data/study.sqlite '.backup /secure/backup.sqlite'`. Keep `KOTOBA_ENCRYPTION_KEY` in the host’s secret storage and back it up separately. Restarting with the same key preserves access to saved provider credentials.
 
-For OpenAI, Claude, Gemini, DeepSeek, Grok and OpenRouter API keys, and OpenAI's registration for hosted ChatGPT plan inference, see [Provider setup](docs/providers.md).
+For OpenAI, Claude and Gemini API keys, see [Provider setup](docs/providers.md).
 
 ## Decks and checks
 
@@ -53,7 +51,7 @@ npx playwright install chromium
 KOTOBA_E2E_PRODUCTION=1 npm run test:e2e
 ```
 
-Browser checks use a fresh SQLite database, disposable accounts, and loopback port 3210. Set `KOTOBA_E2E_CHROMIUM` to use an existing Chromium executable. The provider tests simulate the HTTP peers while exercising the real SDK adapters, OAuth exchange, storage, and fallback.
+Browser checks use a fresh SQLite database, disposable accounts, and loopback port 3210. Set `KOTOBA_E2E_CHROMIUM` to use an existing Chromium executable. The provider tests simulate the HTTP peers while exercising the real SDK adapters, storage, and fallback.
 
 ## Artwork
 

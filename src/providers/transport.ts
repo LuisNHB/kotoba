@@ -1,10 +1,7 @@
 import { createAnthropic } from "@ai-sdk/anthropic";
-import { createDeepSeek } from "@ai-sdk/deepseek";
 import { createGoogle } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
-import { createXai } from "@ai-sdk/xai";
 import { generateText, jsonSchema, Output, type SystemModelMessage } from "ai";
-import { EventSourceParserStream } from "eventsource-parser/stream";
 import { z } from "zod";
 import { toProviderSchema } from "@/src/content/schemas";
 import { digest } from "./crypto";
@@ -19,17 +16,10 @@ import {
 const openAI = "https://api.openai.com/v1";
 const claude = "https://api.anthropic.com/v1";
 const gemini = "https://generativelanguage.googleapis.com/v1beta";
-const deepseek = "https://api.deepseek.com";
-const grok = "https://api.x.ai/v1";
-const openRouter = "https://openrouter.ai/api/v1";
 const catalogURLs: Record<ProviderKind, string> = {
   openai: openAI + "/models",
-  chatgpt: openAI + "/models",
   anthropic: claude + "/models?limit=1000",
   google: gemini + "/models?pageSize=100",
-  deepseek: deepseek + "/models",
-  xai: grok + "/language-models",
-  openrouter: openRouter + "/models/user",
 };
 const id = z.string().min(1).max(256);
 const label = z.string().max(200).optional();
@@ -44,9 +34,6 @@ const modelList = z.object({
   has_more: z.boolean().optional(),
   last_id: id.nullish(),
 });
-const planList = z.object({
-  models: z.array(z.object({ slug: id, display_name: label, visibility: z.string() })),
-});
 const geminiList = z.object({
   models: z.array(z.object({
     name: id,
@@ -55,16 +42,6 @@ const geminiList = z.object({
   })),
   nextPageToken: z.string().optional(),
 });
-const grokList = z.object({ models: z.array(z.object({ id })) });
-const routedModelList = z.object({
-  data: z.array(z.object({
-    id,
-    name: label,
-    architecture: z.object({ input_modalities: z.array(z.string()), output_modalities: z.array(z.string()) }),
-    supported_parameters: z.array(z.string()).default([]),
-  })),
-});
-
 function openAITextModel(id: string) {
   return /^(gpt-|chatgpt-|o[1-9](?:-|$)|ft:)/.test(id) &&
     !/(realtime|transcrib|tts|audio|image|search-preview|computer-use|deep-research|decisions|embedding|moderation|turbo-instruct)/i
@@ -76,7 +53,7 @@ export function selectModel(choices: ModelChoice[], selected?: string) {
     throw new ProviderError("This credential has no available text models.", "unavailable");
   }
   if (!selected) {
-    return choices.find((m) => /^(gpt-[\d.]+-(luna|mini)|claude-haiku-[\d-]+|gemini-[\d.]+-flash|deepseek-(flash|chat)|grok-.*fast-non-reasoning)$/.test(m.id)) ??
+    return choices.find((m) => /^(gpt-[\d.]+-(luna|mini)|claude-haiku-[\d-]+|gemini-[\d.]+-flash)$/.test(m.id)) ??
       choices[0];
   }
   const match = choices.find((m) => m.id === selected);
@@ -103,10 +80,6 @@ export async function enumerateModels(
       const res = await fetch(url, { headers, signal, cache: "no-store", redirect: "error" });
       if (!res.ok) throw { statusCode: res.status };
       const value: unknown = await res.json();
-      if (kind === "chatgpt") {
-        return planList.parse(value).models.filter((m) => m.visibility === "list")
-          .map((m) => ({ id: m.slug, label: m.display_name || m.slug, format: "native" }));
-      }
       if (kind === "google") {
         const list = geminiList.parse(value);
         for (const model of list.models) {
@@ -118,19 +91,6 @@ export async function enumerateModels(
         if (!list.nextPageToken) break;
         url = catalogURLs.google + "&pageToken=" + encodeURIComponent(list.nextPageToken);
         continue;
-      }
-      if (kind === "xai") {
-        return grokList.parse(value).models.map(({ id }) => ({ id, label: id, format: "native" }));
-      }
-      if (kind === "openrouter") {
-        return routedModelList.parse(value).data
-          .filter((m) => m.architecture.input_modalities.includes("text") && m.architecture.output_modalities.includes("text"))
-          .map((m) => ({
-            id: m.id,
-            label: m.name || m.id,
-            format: m.supported_parameters.includes("structured_outputs") ? "native" as const : "text" as const,
-          }))
-          .sort((a, b) => Number(b.format === "native") - Number(a.format === "native"));
       }
       const list = modelList.parse(value);
       for (const model of list.data) {
@@ -172,98 +132,12 @@ function formatRejected(status: unknown, message: unknown) {
     /text\.format|response.?format|json.?schema|structured.?output|output.?format|format.type/i.test(message);
 }
 
-function streamError(response: { error?: { code?: string } } | undefined) {
-  const code = response?.error?.code;
-  if (code === "subscription_sharing_usage_limit_exceeded") {
-    return new ProviderError(
-      "The ChatGPT plan or this app reached a usage limit. Review usage in ChatGPT Settings.",
-      "quota",
-    );
-  }
-  if (code === "subscription_sharing_invalid_user") {
-    return new ProviderError("Reconnect your ChatGPT plan in Settings.", "auth");
-  }
-  return new ProviderError(
-    "The ChatGPT plan could not complete this request. Check plan access and try again.",
-    "unavailable",
-  );
-}
-
-// The plan route requires streaming through response.completed and rejects several
-// normal API settings, including max_output_tokens. Bound the stream on our side.
-async function planOutput(a: Attempt, prefix: string, schema: Record<string, unknown>, cacheKey: string) {
-  const explicit = modernCache(a.model.id);
-  const developer = {
-    role: "developer",
-    content: explicit
-      ? [{ type: "input_text", text: prefix, prompt_cache_breakpoint: { mode: "explicit" } }]
-      : prefix,
-  };
-  const response = await fetch(openAI + "/responses", {
-    method: "POST",
-    headers: { Authorization: "Bearer " + a.credential, "Content-Type": "application/json" },
-    cache: "no-store",
-    redirect: "error",
-    signal: a.signal,
-    body: JSON.stringify({
-      model: a.model.id,
-      store: false,
-      stream: true,
-      input: [developer, { role: "user", content: a.request.input }],
-      prompt_cache_key: cacheKey,
-      ...(explicit && { prompt_cache_options: { mode: "explicit" } }),
-      ...(a.model.format !== "text" &&
-        {
-          text: { format: { type: "json_schema", name: "kotoba_" + a.request.task, strict: true, schema } },
-        }),
-    }),
-  });
-  if (!response.ok) {
-    const error = await response.json().catch(() => null);
-    if (formatRejected(response.status, error?.error?.param ?? error?.error?.message)) {
-      throw new UnsupportedFormat();
-    }
-    if (error?.error?.code === "subscription_sharing_usage_limit_exceeded") throw streamError(error);
-    throw { statusCode: response.status };
-  }
-  if (!response.body) throw streamError(undefined);
-  const events = response.body.pipeThrough(new TextDecoderStream())
-    .pipeThrough(new EventSourceParserStream({ maxBufferSize: 384_000 })).getReader();
-  let text = "";
-  const limit = a.request.task === "generate" ? 64_000 : 16_000;
-  try {
-    for (;;) {
-      const { done, value } = await events.read();
-      if (done) break;
-      if (value.data === "[DONE]") break;
-      const event = JSON.parse(value.data);
-      if (event.type === "response.output_text.delta" && typeof event.delta === "string") text += event.delta;
-      if (text.length > limit) {
-        throw new ProviderError("The model response exceeded the output budget.", "format");
-      }
-      if (
-        event.type === "response.failed" || event.type === "error" || event.type === "response.incomplete"
-      ) throw streamError(event.response);
-      if (event.type === "response.completed") {
-        if (event.response?.status && event.response.status !== "completed") {
-          throw streamError(event.response);
-        }
-        return JSON.parse(text);
-      }
-    }
-    throw new ProviderError("The ChatGPT stream was interrupted before completion.", "unavailable");
-  } finally {
-    await events.cancel().catch(() => {});
-  }
-}
-
 async function infer(a: Attempt): Promise<unknown> {
   const schema = toProviderSchema(a.request.schema as Record<string, unknown>);
   const prefix = a.model.format === "text"
     ? a.request.system + "\nReturn only a JSON object with this schema.\n" + JSON.stringify(schema)
     : a.request.system;
   const cacheKey = digest(JSON.stringify([a.owner, a.kind, a.model.id, a.request.task, prefix, schema]));
-  if (a.kind === "chatgpt") return planOutput(a, prefix, schema, cacheKey);
   const anthropic = a.kind === "anthropic";
   const explicit = a.kind === "openai" && modernCache(a.model.id);
   const instruction: SystemModelMessage = {
@@ -278,9 +152,6 @@ async function infer(a: Attempt): Promise<unknown> {
   const model = openAIClient
     ? (legacyChat ? openAIClient.chat(a.model.id) : openAIClient.responses(a.model.id))
     : a.kind === "google" ? createGoogle(credentials)(a.model.id)
-    : a.kind === "deepseek" ? createDeepSeek(credentials).chat(a.model.id)
-    : a.kind === "xai" ? createXai(credentials).responses(a.model.id)
-    : a.kind === "openrouter" ? createOpenAI({ ...credentials, baseURL: openRouter }).chat(a.model.id)
     : createAnthropic(credentials)(a.model.id);
   const providerOptions: NonNullable<Parameters<typeof generateText>[0]["providerOptions"]> = {};
   if (anthropic) {
@@ -291,10 +162,6 @@ async function infer(a: Attempt): Promise<unknown> {
       ...(!legacyChat && { promptCacheKey: cacheKey }),
       ...(explicit && { promptCacheOptions: { mode: "explicit" } }),
     };
-  } else if (a.kind === "xai") {
-    providerOptions.xai = { store: false };
-  } else if (a.kind === "deepseek" && /^deepseek-(v4-|flash)/.test(a.model.id)) {
-    providerOptions.deepseek = { thinking: { type: "disabled" } };
   }
   const options = {
     model,

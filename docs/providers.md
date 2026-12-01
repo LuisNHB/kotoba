@@ -6,7 +6,7 @@ External grading sends the current English, its Japanese references, the submitt
 
 Set `KOTOBA_ENCRYPTION_KEY` to a base64-encoded 32-byte key in the Node host environment. Generate it once with `openssl rand -base64 32`. Back it up separately from SQLite and retain it across restarts. A learner adds a named key in Settings. Saving a credential, changing its model or refreshing its catalog lists accessible models and sends a small synthetic inference request. That verification can consume provider usage. After success, the server stores the credential using AES-256-GCM with a random nonce and owner- and connection-specific associated data. Settings return a fixed mask.
 
-OpenAI, Claude (Anthropic), and Gemini API keys work for grading and deck generation. Kotoba loads the provider’s model catalog, verifies the selected model, and validates generated content. Deck generation also sends each batch for a separate translation review before saving.
+OpenAI, Claude (Anthropic), and Gemini API keys work for grading and deck generation. Kotoba loads the provider’s model catalog and verifies the selected model. Deck generation and translation review use the model saved on the preferred grading connection, or on the first enabled connection when no preference is set. This also applies when practice is set to No AI.
 
 ## Fallback and caching
 

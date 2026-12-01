@@ -231,6 +231,8 @@ test("generation in No AI mode assembles batches, rejects an invalid count and o
     .getByRole("link", { name: "Decks" })
     .click();
   await page.getByRole("link", { name: "Generate deck" }).click();
+  await expect(page.getByRole("combobox")).toHaveCount(1);
+  await expect(page.getByRole("combobox", { name: "Difficulty" })).toBeVisible();
   await page.getByLabel("Topic").fill("Daily activities");
   await page.getByLabel("Sentence count").fill("5");
   await page.getByRole("button", { name: "Generate deck" }).click();
@@ -255,4 +257,30 @@ test("generation in No AI mode assembles batches, rejects an invalid count and o
   await page.getByRole("textbox", { name: "Japanese translation" }).fill(example.cards[0].answers[0].text);
   await page.getByRole("button", { name: "Submit" }).click();
   await expect(page.getByText("True", { exact: true })).toBeVisible();
+});
+
+test("generation and review use the saved grading connection and model", async ({ page }) => {
+  await join(page);
+  async function action(action: string, data: object) {
+    const response = await page.request.post("/api/action", { headers: { origin }, data: { action, data } });
+    expect(response.ok(), await response.text()).toBe(true);
+    return response.json();
+  }
+
+  const { connections: [first] } = await action("provider.add", {
+    kind: "openai", name: "First connection", key: "fixture-primary-key", model: "gpt-fixture-mini",
+  });
+  const { connections: [, preferred] } = await action("provider.add", {
+    kind: "openai", name: "Preferred connection", key: "fixture-metered-key", model: "gpt-fixture-mini",
+  });
+  await action("provider.update", { id: preferred.id, model: "gpt-4.1" });
+  await action("preferences", { selectedConnection: preferred.id });
+
+  const result = await action("generate.batch", {
+    topic: "Daily activities", difficulty: "N5", count: 1, previous: [],
+    connectionId: first.id, model: first.model,
+  });
+  expect(result).toEqual({
+    deck: { ...starter, name: "Grading model fixture", cards: starter.cards.slice(0, 1) },
+  });
 });

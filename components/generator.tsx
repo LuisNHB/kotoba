@@ -4,28 +4,20 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Sparkles } from "lucide-react";
 import { type Deck, type Difficulty, deckDifficulties, validateGeneratedDeck } from "@/src/content";
-import type { PublicConnection } from "@/src/providers/types";
 import { act, errorText } from "@/src/shared/client";
 import { batchSize } from "@/src/shared/generation";
 import { InlineError, notify } from "./ui/feedback";
-export function Generator({ connections }: { connections: PublicConnection[] }) {
+export function Generator({ canGenerate }: { canGenerate: boolean }) {
   const [status, setStatus] = useState(""),
     [error, setError] = useState(""),
-    [busy, setBusy] = useState(false),
-    [value, setValue] = useState("");
+    [busy, setBusy] = useState(false);
   const active = useRef<AbortController | null>(null),
     retry = useRef<{ key: string; deck: Deck; id: string } | null>(null),
     router = useRouter();
   useEffect(() => () => active.current?.abort(), []);
-  const choices = connections
-    .filter((c) => c.enabled && c.status === "ready")
-    .flatMap((c) =>
-      c.models.map((m) => ({ value: JSON.stringify([c.id, m.id]), label: c.name + " · " + m.label })),
-    );
-  const selected = value || choices[0]?.value || "";
   async function generate(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (active.current || !selected) return;
+    if (active.current || !canGenerate) return;
     const fields = new FormData(e.currentTarget),
       topic = String(fields.get("topic")),
       difficulty = fields.get("difficulty") as Difficulty,
@@ -34,13 +26,12 @@ export function Generator({ connections }: { connections: PublicConnection[] }) 
     active.current = controller;
     setBusy(true);
     setError("");
-    const key = JSON.stringify([topic, difficulty, count, selected]);
+    const key = JSON.stringify([topic, difficulty, count]);
     try {
       let saved = retry.current?.key === key ? retry.current : null;
       if (!saved) {
         let aggregate: Deck | undefined;
         const switched = new Set<string>();
-        const [connectionId, model] = JSON.parse(selected) as [string, string];
         for (let start = 0; start < count; start += batchSize) {
           controller.signal.throwIfAborted();
           setStatus(`Writing and checking sentences ${start + 1}–${Math.min(start + batchSize, count)} of ${count}…`);
@@ -51,8 +42,6 @@ export function Generator({ connections }: { connections: PublicConnection[] }) 
               difficulty,
               count: Math.min(batchSize, count - start),
               previous: aggregate?.cards.map((c) => c.english) ?? [],
-              connectionId,
-              model,
             },
             controller.signal,
           );
@@ -91,7 +80,7 @@ export function Generator({ connections }: { connections: PublicConnection[] }) 
       </Link>
       <div className="page-heading">
         <h1>Generate a deck</h1>
-        <p>Choose a topic and model. Each sentence is checked before the deck joins your library.</p>
+        <p>Each sentence is checked before the deck joins your library.</p>
       </div>
       <form className="panel" onSubmit={generate}>
         <label>
@@ -118,22 +107,7 @@ export function Generator({ connections }: { connections: PublicConnection[] }) 
             <input type="number" name="count" min={1} max={100} required defaultValue={10} disabled={busy} />
           </label>
         </div>
-        <label>
-          Generator model
-          <select
-            value={selected}
-            onChange={(e) => setValue(e.target.value)}
-            disabled={!choices.length || busy}
-          >
-            {!choices.length && <option value="">No available models</option>}
-            {choices.map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        {!choices.length ? (
+        {!canGenerate ? (
           <p className="help">
             Connect a provider in{" "}
             <Link className="textbtn" href="/settings#connections">
@@ -143,12 +117,15 @@ export function Generator({ connections }: { connections: PublicConnection[] }) 
           </p>
         ) : (
           <p className="help">
-            Generation uses this model independently of your grading mode. Enabled external fallbacks can use
-            paid credits.
+            Generation uses the AI model configured for grading in{" "}
+            <Link className="textbtn" href="/settings#grading">
+              Settings
+            </Link>
+            . Enabled fallbacks can use paid credits.
           </p>
         )}
         <div className="actions">
-          <button className="btn primary" disabled={!choices.length || busy}>
+          <button className="btn primary" disabled={!canGenerate || busy}>
             <Sparkles />
             {busy ? "Generating…" : "Generate deck"}
           </button>

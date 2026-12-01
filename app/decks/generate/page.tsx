@@ -4,5 +4,6 @@ import { Generator } from "@/components/generator";
 export const metadata = { title: "Generate deck" };
 export default async function Generate() {
   const user = await requireUser();
-  return <Generator connections={listConnections(user.id)} />;
+  const canGenerate = listConnections(user.id).some((c) => c.enabled && c.status === "ready");
+  return <Generator canGenerate={canGenerate} />;
 }

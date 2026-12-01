@@ -34,8 +34,6 @@ const batch = z.object({
   count: z.int().min(1).max(batchSize),
   difficulty: level,
   previous: z.array(z.string().max(1000)).max(100),
-  connectionId: key,
-  model: key,
 });
 async function dispatch(request: Request) {
   checkOrigin(request);
@@ -161,8 +159,7 @@ async function dispatch(request: Request) {
           provider.requestExternal(uid, {
             ...job,
             validate,
-            connectionId: spec.connectionId,
-            model: spec.model,
+            connectionId: session.user.selectedConnection ?? undefined,
             signal: request.signal,
           }),
         );

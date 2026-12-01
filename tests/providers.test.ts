@@ -195,16 +195,19 @@ test("the selected API key tries first and falls back to the next enabled connec
   assert.deepEqual(result, { value: good, switchedTo: "Fallback" });
 });
 
-test("saved connections for retired providers are excluded and a retired grading preference uses a supported key", async (t) => {
+test("saved connections for retired providers are excluded and a retired preference uses a supported key", async (t) => {
   const calls = fakeProvider(t);
   const a = await api.addKey("one", { kind: "openai", key: testApi, name: "Existing key" });
   db.prepare(`INSERT INTO provider_connections (id,user_id,kind,name,model,models,position,secret)
     VALUES ('retired','one','chatgpt','Retired','old','[]',0,'legacy')`).run();
   assert.deepEqual(api.listConnections("one").map((c) => c.id), [a.id]);
   assert.deepEqual(await api.requestExternal("one", { ...grade, connectionId: "retired" }), { value: good });
-  await assert.rejects(api.requestExternal("one", { ...grade, task: "generate", connectionId: "retired" }), /not found/);
+  assert.deepEqual(
+    await api.requestExternal("one", { ...grade, task: "generate", connectionId: "retired" }),
+    { value: good },
+  );
   assert.throws(() => api.removeConnection("one", "retired"), /not found/);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
 });
 
 test("a malformed reply and an invalid quote exhaust bounded repair, then recover after replacing a credential", async (t) => {
@@ -240,7 +243,7 @@ test("a malformed reply and an invalid quote exhaust bounded repair, then recove
   assert.equal(api.listConnections("one")[0].enabled, true);
 });
 
-test("deck generation uses the selected model, repairs schema capability and validates separately from grading", async (t) => {
+test("deck generation uses the saved model and repairs its schema capability", async (t) => {
   const calls = fakeProvider(t, ({ url, body }) => {
     if (!url.endsWith("responses") || !body.includes("Travel deck")) return;
     const request = JSON.parse(body);
@@ -256,11 +259,10 @@ test("deck generation uses the selected model, repairs schema capability and val
     }
     return openAIOutput(JSON.stringify({ title: "Travel" }));
   });
-  const conn = await api.addKey("one", { kind: "openai", name: "Keys", key: testApi, model: openAIModel });
+  const conn = await api.addKey("one", { kind: "openai", name: "Keys", key: testApi, model: "gpt-4.1-mini" });
   const task = {
     task: "generate" as const,
     connectionId: conn.id,
-    model: "gpt-4.1-mini",
     system: "Generate one deck.",
     input: "Travel deck",
     schema: {
@@ -280,7 +282,7 @@ test("deck generation uses the selected model, repairs schema capability and val
   const retry = JSON.parse(attempts[1].body);
   assert.equal(retry.model, "gpt-4.1-mini");
   assert.ok(JSON.stringify(retry.input).includes("Return only a JSON object with this schema."));
-  assert.equal(api.listConnections("one")[0].model, openAIModel);
+  assert.equal(api.listConnections("one")[0].model, "gpt-4.1-mini");
   assert.equal(
     store.catalog(store.connectionRow("one", conn.id)).find((m) => m.id === "gpt-4.1-mini")?.format,
     "text",

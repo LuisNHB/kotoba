@@ -1,5 +1,9 @@
 // This fetch shim is loaded only by the disposable Playwright server.
+import starter from "../../src/content/everyday-japanese.json" with { type: "json" };
+
 const model = "gpt-fixture-mini";
+const deckModel = "gpt-4.1";
+const deck = { ...starter, name: "Grading model fixture", cards: starter.cards.slice(0, 1) };
 const keys = ["Bearer fixture-primary-key", "Bearer fixture-metered-key"];
 const request = globalThis.fetch.bind(globalThis);
 const earlier = {
@@ -34,18 +38,26 @@ globalThis.fetch = async (input, init) => {
   const key = new Headers(init?.headers).get("authorization");
   if (!keys.includes(key))
     return Response.json({ error: { message: "Invalid fixture key." } }, { status: 401 });
-  if (url.pathname === "/v1/models") return Response.json({ data: [{ id: model }] });
+  if (url.pathname === "/v1/models") return Response.json({ data: [{ id: model }, { id: deckModel }] });
   if (url.pathname !== "/v1/responses") return new Response(null, { status: 404 });
   const body = String(init?.body || "");
+  const requestedModel = JSON.parse(body).model;
   const probe = body.includes("Verify this connection.");
+  const generating = body.includes("Create one English-to-Japanese practice deck");
+  const reviewing = body.includes("Check the supplied English-to-Japanese deck");
   if (!probe && key === keys[0]) {
     return Response.json({ error: { message: "Fixture usage limit." } }, { status: 429 });
   }
-  let grade = { verdict: "correct", feedback: [] };
-  if (body.includes("毎朝に、水に飲む。")) {
-    grade = body.includes("Recheck every field") ? earlier : badAnchor;
+  let value = { verdict: "correct", feedback: [] };
+  if (generating || reviewing) {
+    if (requestedModel !== deckModel) {
+      return Response.json({ error: { message: "Expected the saved grading model." } }, { status: 403 });
+    }
+    value = generating ? deck : { reviews: [{ card: 1, issue: null }] };
+  } else if (body.includes("毎朝に、水に飲む。")) {
+    value = body.includes("Recheck every field") ? earlier : badAnchor;
   } else if (body.includes("公園へ行きました。")) {
-    grade = {
+    value = {
       verdict: "retry",
       feedback: [{
         type: "correction",
@@ -59,7 +71,7 @@ globalThis.fetch = async (input, init) => {
   return Response.json({
     id: "resp_fixture",
     created_at: 1,
-    model,
+    model: requestedModel,
     status: "completed",
     output: [
       {
@@ -68,7 +80,7 @@ globalThis.fetch = async (input, init) => {
         status: "completed",
         role: "assistant",
         content: [
-          { type: "output_text", text: JSON.stringify(probe ? { ready: true } : grade), annotations: [] },
+          { type: "output_text", text: JSON.stringify(probe ? { ready: true } : value), annotations: [] },
         ],
       },
     ],

@@ -82,6 +82,39 @@ test("an original pass with six first-time successes resumes immediately and rev
   assert.deepEqual(summary(), before);
   assert.deepEqual(decks.history(owner), days);
 });
+test("continuing advances one sentence at a time until the end of the deck", async () => {
+  const owner = "learner";
+  const cards = starterDeck.cards.slice(0, 4);
+  const deckId = decks.importDeck(owner, { ...starterDeck, cards });
+  let view = practice.openPractice(owner, deckId);
+
+  function move(direction: "next" | "previous" | "continue") {
+    view = practice.openPractice(owner, deckId, "resume", { cursor: view.card!.cursor, direction });
+  }
+  async function answer() {
+    const card = cards[view.card!.position - 1];
+    const result = await practice.submitAnswer(owner, submission(view, card.answers[0].text), noModel);
+    assert.equal(result.grade.verdict, "correct");
+  }
+
+  move("next");
+  move("next");
+  await answer();
+  move("previous");
+  await answer();
+  move("continue");
+  assert.equal(view.card?.position, 3);
+  assert.equal(view.card?.passed, true);
+
+  move("next");
+  await answer();
+  move("continue");
+  assert.equal(view.card?.position, 1);
+  await answer();
+  move("continue");
+  assert.equal(view.card, null);
+  assert.equal(view.completed, 4);
+});
 test("regrading a completed sentence keeps its first completion in progress history", async () => {
   const owner = "learner";
   const first = practice.openPractice(owner, id);

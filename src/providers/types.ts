@@ -27,7 +27,6 @@ export type PublicConnection = {
 
 export type ExternalRequest<T> = {
   connectionId?: string;
-  model?: string;
   task: "grade" | "generate" | "review";
   system: string;
   input: string;

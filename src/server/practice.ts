@@ -81,8 +81,7 @@ function makeView(database: Database, uid: string, deckId: string, name: string,
     const from = rows.findIndex((card) => card.id === step.cursor.cardId && card.revision === step.cursor.revision);
     insist(from >= 0, "This sentence changed. Reload it.", 409);
     if (step.direction === "continue") {
-      const later = rows.findIndex((card, i) => i > from && !card.passed);
-      if (later >= 0) index = later;
+      if (index >= 0 && from + 1 < rows.length) index = from + 1;
     } else {
       index = from + { previous: -1, next: 1, retry: 0 }[step.direction];
       insist(index >= 0 && index < rows.length, "There is no sentence in that direction.", 409);

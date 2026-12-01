@@ -122,9 +122,9 @@ export async function requestExternal<T>(
 ): Promise<{ value: T; switchedTo?: string }> {
   const rows = connectionRows(userId);
   let primary = rows.find((c) => c.id === request.connectionId);
-  if (!primary && request.connectionId && (
-    request.task !== "grade" || !retiredConnection(userId, request.connectionId)
-  )) throw new ProviderError("Selected connection not found.");
+  if (!primary && request.connectionId && !retiredConnection(userId, request.connectionId)) {
+    throw new ProviderError("Selected connection not found.");
+  }
   primary ??= rows.find((c) => c.enabled && c.status === "ready");
   if (!primary) throw new ProviderError("Enable an AI connection in Settings.");
   const primaryId = primary.id;
@@ -147,7 +147,7 @@ export async function requestExternal<T>(
     try {
       const row = connectionRow(userId, entry.id);
       if (!row.enabled || row.status !== "ready") continue;
-      const model = selectModel(catalog(row), row.id === primaryId ? request.model || row.model : row.model);
+      const model = selectModel(catalog(row), row.model);
       const credential = readKey(row);
       try {
         const { value, format } = await validatedInference(

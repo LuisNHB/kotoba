@@ -15,21 +15,9 @@ export function findReference(answers: readonly Answer[], input: string): Answer
   return answers.find((answer) => normalizeAnswer(answer.text) === normalized);
 }
 
-export function normalizeFeedbackText(text: string): string {
-  return text.normalize("NFKC").replace(/[\p{White_Space}\p{Punctuation}\p{Default_Ignorable_Code_Point}]/gu, "");
-}
-
-export function containsReference(text: string, answers: readonly Answer[]): boolean {
-  const comparable = normalizeFeedbackText(text);
-  return answers.some((answer) => {
-    const reference = normalizeFeedbackText(answer.text);
-    return reference.length > 0 && comparable.includes(reference);
-  });
-}
-
 /** This feedback is authored/deterministic and only appears on a reference hit in an AI mode. */
-export function matchGrade(variant: Answer, answers: readonly Answer[] = [variant]): Grade {
-  const explanation = variant.tip && !containsReference(variant.tip, answers) ? variant.tip : (variant.register === "plain"
+export function matchGrade(variant: Answer): Grade {
+  const explanation = variant.tip || (variant.register === "plain"
     ? "This is natural in casual speech. Use a polite ending in a more formal conversation."
     : null);
   return {

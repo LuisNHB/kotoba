@@ -21,11 +21,11 @@ const earlier = {
     },
   ],
 };
-const spoiler = {
+const badAnchor = {
   ...earlier,
   feedback: [{
     ...earlier.feedback[0],
-    explanation: "Write 毎朝、水を飲みます。 because 毎朝 already gives the time.",
+    occurrence: 3,
   }],
 };
 globalThis.fetch = async (input, init) => {
@@ -43,15 +43,15 @@ globalThis.fetch = async (input, init) => {
   }
   let grade = { verdict: "correct", feedback: [] };
   if (body.includes("毎朝に、水に飲む。")) {
-    grade = body.includes("Recheck every field") ? earlier : spoiler;
+    grade = body.includes("Recheck every field") ? earlier : badAnchor;
   } else if (body.includes("公園へ行きました。")) {
     grade = {
       verdict: "retry",
       feedback: [{
         type: "correction",
-        quote: null,
-        occurrence: null,
-        replacement: null,
+        quote: "公園へ行きました。",
+        occurrence: 1,
+        replacement: "毎日、本を読みます。",
         explanation: "The sentence describes a past trip to the park, while the prompt calls for a daily reading habit.",
       }],
     };

@@ -30,8 +30,8 @@ test("dark narrow-screen controls and feedback reflow when the usable viewport s
   await expect(page.getByRole("heading", { name: "Grading instructions" })).toBeVisible();
   await expect(page.locator("#teaching textarea")).toHaveCount(0);
   await page.getByText("External grading output contract", { exact: true }).click();
-  await expect(page.getByText(/Grade one English-to-Japanese translation\./)).toBeVisible();
-  await expect(page.getByText(/optional tip for register alone/)).toBeVisible();
+  await expect(page.getByText(/Grade an English-to-Japanese translation\./)).toBeVisible();
+  await expect(page.getByText(/one optional register tip/)).toBeVisible();
   await fitsViewport(page);
   await nav.getByRole("link", { name: "Decks" }).click();
   await expect(page.getByRole("button", { name: "Import JSON" })).toBeVisible();

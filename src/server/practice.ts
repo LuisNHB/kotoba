@@ -186,7 +186,7 @@ function attemptCursor(row: Attempt): Cursor {
 function readStoredResult(stored: string): Result {
   const { mode, grade, switchedTo, localizedFeedback } =
     JSON.parse(stored) as Result & { localizedFeedback?: true };
-  // Older results may contain reference answers or feedback that rewrites the sentence.
+  // Older results predate the current feedback contract.
   return {
     mode,
     grade: localizedFeedback ? grade : { ...grade, feedback: [] },
@@ -280,21 +280,20 @@ export async function submitAnswer(
     const hit = findReference(answers, answer);
     if (mode === "none" || hit) {
       const grade: Grade =
-        mode === "none" ? { verdict: hit ? "correct" : "retry", feedback: [] } : matchGrade(hit!, answers);
+        mode === "none" ? { verdict: hit ? "correct" : "retry", feedback: [] } : matchGrade(hit!);
       return { saved: writeResult(tx, uid, storageId, { mode, grade }) };
     }
     return {
       selected,
       input: gradeInput(card.english, answers, answer),
-      answers,
     };
   }, { behavior: "immediate" });
   if (prepared.saved) return prepared.saved;
-  const { input, selected, answers } = prepared;
+  const { input, selected } = prepared;
   const inflight = flights.get(storageId);
   if (inflight) return inflight;
   const run = (async () => {
-    const validate = (value: unknown) => validateGrade(value, answer, answers);
+    const validate = (value: unknown) => validateGrade(value, answer);
     const response = await grader(uid, {
       task: "grade",
       system: gradingPrefix,

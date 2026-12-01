@@ -1225,10 +1225,6 @@ form > * + *,
   gap: 4px;
   margin-top: 5px;
 }
-.retry-sentence {
-  min-height: 44px;
-  padding-inline: 12px;
-}
 .practice-complete {
   padding-top: 12vh;
 }

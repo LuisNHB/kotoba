@@ -5,6 +5,7 @@ import { origin } from "./environment";
 
 const field = (page: Page) => page.getByRole("textbox", { name: "Japanese translation" });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const nextResult = (page: Page) => page.locator(".graded-actions").getByRole("button", { name: "Next sentence" });
 
 async function expectPrompt(page: Page, index: number, { draft = "", focused = true } = {}) {
   const card = starter.cards[index];
@@ -16,15 +17,20 @@ async function expectPrompt(page: Page, index: number, { draft = "", focused = t
   await expect(page.getByText(card.answers[0].text, { exact: true })).toHaveCount(0);
 }
 
-async function expectStaticResult(page: Page, index: number, original: string, correct: boolean) {
+async function expectStaticResult(page: Page, index: number, original: string, correct: boolean, finish = false) {
   const card = starter.cards[index];
   await expect(page.getByRole("heading", { level: 1, name: card.english })).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: correct ? /^True$/ : /^False$/ })).toBeVisible();
   expect(await page.locator(".original-answer").textContent()).toBe(original);
   await expect(page.getByRole("heading", { name: "Accepted answers" })).toHaveCount(0);
   if (!correct) await expect(page.getByText(card.answers[0].text, { exact: true })).toHaveCount(0);
-  if (correct) await expect(page.locator(".exercise :focus")).toHaveText(/^(True|Finish)$/);
-  else await expect(button(page, "Retry")).toBeFocused();
+  if (correct) {
+    const action = finish ? button(page, "Finish") : nextResult(page);
+    await expect(action).toBeFocused();
+    await expect(action).toHaveAttribute("aria-keyshortcuts", "Enter");
+  } else {
+    await expect(button(page, "Retry")).toBeFocused();
+  }
 }
 
 test("the localhost alias accepts only same-origin actions", async ({ page }) => {
@@ -164,12 +170,9 @@ test("Japanese IME, held Enter, cross-device resume and the ten-card 60% origina
     const answer = starter.cards[index].answers[0].text;
     await field(page).fill(answer);
     await button(page, "Submit").click();
-    await expectStaticResult(page, index, answer, true);
+    await expectStaticResult(page, index, answer, true, index === starter.cards.length - 1);
     if (index % 2) await page.keyboard.press("Enter");
-    else {
-      await button(page, "Next sentence").click();
-      await field(page).focus();
-    }
+    else await nextResult(page).click();
     if (index === 1) {
       await expectPrompt(page, 2);
       await page.reload();
@@ -188,7 +191,7 @@ test("Japanese IME, held Enter, cross-device resume and the ten-card 60% origina
     const answer = starter.cards[index].answers[0].text;
     await field(page).fill(answer);
     await button(page, "Submit").click();
-    await expectStaticResult(page, index, answer, true);
+    await expectStaticResult(page, index, answer, true, index === 4);
     await page.keyboard.press("Enter");
   }
   await expect(page.getByRole("heading", { name: "Review complete" })).toBeVisible();
@@ -240,7 +243,7 @@ test("header arrows browse graded and ungraded sentences and keep drafts", async
   await page.goto(`/practice/${(await imported.json()).id}`);
   const header = page.locator(".practice-top");
   const previous = button(page, "Previous sentence");
-  const next = button(page, "Next sentence");
+  const next = header.getByRole("button", { name: "Next sentence" });
   const wrong = "わかりません。";
 
   await expectPrompt(page, 0);

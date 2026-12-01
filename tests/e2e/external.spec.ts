@@ -122,15 +122,16 @@ test("external fallback persists a real attempt and pairs numbered Japanese feed
   await expect(page.getByText("Tip", { exact: true })).toHaveCSS("color", "rgb(239, 170, 195)");
 
   await page.clock.resume();
-  await page.getByRole("button", { name: "Next sentence" }).click();
+  await page.locator(".graded-actions").getByRole("button", { name: "Next sentence" }).click();
   await expect(page.getByRole("heading", { name: "I read a book every day." })).toBeVisible();
   await answer.fill("公園へ行きました。");
   await submit.click();
   await expect(page.getByRole("status").filter({ hasText: /^Try again$/ })).toBeVisible();
-  await expect(feedback.getByRole("listitem")).toHaveText(
+  await expect(feedback.getByRole("paragraph")).toHaveText(
     "The sentence describes a past trip to the park, while the prompt calls for a daily reading habit.",
   );
-  await expect(page.locator(".original-answer .anchor")).toHaveCount(0);
+  await expect(feedback.locator(".feedback-edit")).toHaveText("毎日、本を読みます。");
+  await expect(page.locator(".original-answer .anchor")).toHaveText("公園へ行きました。");
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(answer).toHaveValue("");
 });

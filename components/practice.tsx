@@ -339,31 +339,24 @@ export function Practice({ id }: { id: string }) {
                   </ol>
                 )}
                 <InlineError>{error}</InlineError>
-                {(stale || canFinish || !correctResult) && (
-                  <div className="graded-actions">
-                    {stale ? (
-                      <Button variant="outline" disabled={busy} onClick={() => load()}>
-                        Reload sentence
-                      </Button>
-                    ) : canFinish ? (
-                      <Button ref={resultAction} disabled={busy} onClick={continueResult}>
-                        Finish
-                        <CornerDownLeft aria-hidden="true" />
-                      </Button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="textbtn retry-sentence"
-                        ref={resultAction}
-                        disabled={busy}
-                        onClick={continueResult}
-                      >
-                        Retry
-                        <CornerDownLeft size={15} aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                )}
+                <div className="graded-actions">
+                  {stale ? (
+                    <Button variant="outline" disabled={busy} onClick={() => load()}>
+                      Reload sentence
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      ref={resultAction}
+                      aria-keyshortcuts="Enter"
+                      disabled={busy}
+                      onClick={continueResult}
+                    >
+                      {canFinish ? "Finish" : correctResult ? "Next sentence" : "Retry"}
+                      <CornerDownLeft aria-hidden="true" />
+                    </Button>
+                  )}
+                </div>
               </>
             ) : (
               <>

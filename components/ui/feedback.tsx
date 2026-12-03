@@ -18,7 +18,7 @@ export const notify = (message: string, id?: string) => toast(message, { id });
 
 export function Notifications() {
   const path = usePathname();
-  const practicing = path.startsWith("/practice/");
+  const practicing = path.startsWith("/practice/") || path.startsWith("/conversation/");
   useEffect(() => {
     if (practicing) toast.dismiss();
   }, [practicing]);

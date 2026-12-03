@@ -1,4 +1,4 @@
-import type { Card, Deck, Difficulty, Grade, Mode } from "../content";
+import type { Card, Deck, Difficulty, Feedback, Grade, Mode } from "../content";
 type CardDraft = Card & { id?: string };
 export type EditorDeck = Omit<Deck, "cards"> & { id?: string; version?: number; cards: CardDraft[] };
 export type DeckSummary = {
@@ -34,3 +34,22 @@ export type PracticeView = {
   completionCursor: Cursor | null;
 };
 export type Result = { grade: Grade; switchedTo?: string; mode?: Mode };
+
+export const conversationStarters = ["ai", "you"] as const;
+export type ConversationStarter = typeof conversationStarters[number];
+export const conversationTopicLimit = 400;
+export const conversationMessageLimit = 2000;
+export type ConversationSummary = { id: string; topic: string; difficulty: Difficulty };
+export type ConversationTurn = {
+  id: string;
+  position: number;
+  message: string | null;
+  reply: string | null;
+  feedback: Feedback[];
+};
+export type ConversationView = ConversationSummary & {
+  starter: ConversationStarter;
+  revision: number;
+  turns: ConversationTurn[];
+};
+export type ConversationResponse = { turn: ConversationTurn; switchedTo?: string };

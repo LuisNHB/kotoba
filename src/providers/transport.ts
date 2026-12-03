@@ -202,7 +202,7 @@ export async function validatedInference<T>(
       const request = n === 0 ? attempt.request : {
         ...attempt.request,
         input: attempt.request.input +
-          "\nReturn the complete required JSON object. Recheck every field against the supplied exercise and contract.",
+          "\nReturn the complete required JSON object. Recheck every field against the supplied input and contract.",
       };
       const raw = await transport({ ...attempt, model: { ...attempt.model, format }, request });
       try {

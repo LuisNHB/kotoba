@@ -1,6 +1,7 @@
 import { sqliteTable, text, integer, primaryKey } from "drizzle-orm/sqlite-core";
-import type { Answer, Difficulty, Mode } from "../content";
+import type { Answer, Difficulty, Feedback, Mode } from "../content";
 import type { ConnectionStatus, ProviderKind } from "../providers/types";
+import type { ConversationStarter } from "../shared/types";
 
 export const users = sqliteTable("users", {
   id: text().primaryKey(),
@@ -94,3 +95,22 @@ export const generatedJobs = sqliteTable("generated_jobs", {
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   deckId: text("deck_id").references(() => decks.id, { onDelete: "set null" }),
 }, (table) => [primaryKey({ columns: [table.userId, table.id] })]);
+
+export const conversations = sqliteTable("conversations", {
+  id: text().primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  topic: text().notNull(),
+  difficulty: text().$type<Difficulty>().notNull(),
+  starter: text().$type<ConversationStarter>().notNull(),
+  revision: integer().notNull().default(0),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+export const conversationTurns = sqliteTable("conversation_turns", {
+  conversationId: text("conversation_id").notNull().references(() => conversations.id, { onDelete: "cascade" }),
+  position: integer().notNull(),
+  id: text().notNull(),
+  message: text(),
+  reply: text(),
+  feedback: text({ mode: "json" }).$type<Feedback[]>().notNull(),
+}, (table) => [primaryKey({ columns: [table.conversationId, table.position] })]);

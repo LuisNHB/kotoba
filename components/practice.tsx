@@ -14,9 +14,9 @@ import {
 } from "lucide-react";
 import { act, errorText, RequestError } from "@/src/shared/client";
 import type { Cursor, PracticeStep, PracticeView, Result } from "@/src/shared/types";
-import { annotateAnswer } from "@/src/content/matching";
 import { Button } from "./ui/button";
 import { InlineError, notify } from "./ui/feedback";
+import { FeedbackList, MarkedAnswer } from "./ui/language-feedback";
 
 const gradingFeedbackDuration = 500;
 type PracticeOpening = { review?: "resume" | "start"; step?: PracticeStep };
@@ -196,7 +196,6 @@ export function Practice({ id }: { id: string }) {
     pendingResult?.grade.verdict ?? (view?.card && !result && error ? "request-error" : undefined);
   const answerFeedback =
     gradingFeedback === "correct" && pendingResult?.grade.feedback.length ? undefined : gradingFeedback;
-  const numberedFeedback = (result?.grade.feedback.length ?? 0) > 1;
 
   return (
     <div
@@ -288,16 +287,7 @@ export function Practice({ id }: { id: string }) {
           <div className="exercise-answer">
             {result ? (
               <>
-                <div className="original-answer" lang="ja">
-                  {annotateAnswer(answer, result.grade.feedback).map((s, i) => (
-                    <span key={i} className={s.markers.length ? "anchor" : undefined}>
-                      {s.text}
-                      {numberedFeedback && s.starts.map((m) => (
-                        <sup key={m}>{m}</sup>
-                      ))}
-                    </span>
-                  ))}
-                </div>
+                <MarkedAnswer answer={answer} feedback={result.grade.feedback} />
                 <div ref={verdict} className="verdict" data-verdict={result.grade.verdict} role="status" tabIndex={-1}>
                   {result.grade.verdict === "correct" ? <CheckCircle2 /> : <XCircle />}
                   <strong>
@@ -310,34 +300,7 @@ export function Practice({ id }: { id: string }) {
                         : "Try again"}
                   </strong>
                 </div>
-                {result.grade.feedback.length > 0 && (
-                  <ol className="feedback-list" role="list" aria-label="Feedback">
-                    {result.grade.feedback.map((item, i) => {
-                      const edit = item.replacement === "" ? item.quote : item.replacement;
-                      return (
-                        <li key={i}>
-                          {numberedFeedback && (
-                            <span className="marker" aria-hidden="true">{i + 1}.</span>
-                          )}
-                          <div>
-                            <p>
-                              {item.type === "tip" && (
-                                <><strong className="feedback-tip">Tip</strong>{" "}</>
-                              )}
-                              {item.explanation}
-                            </p>
-                            {edit && !item.explanation.includes(edit) && (
-                              <div className="feedback-edit">
-                                {item.replacement === "" && "Remove "}
-                                <span lang="ja">{edit}</span>
-                              </div>
-                            )}
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ol>
-                )}
+                <FeedbackList feedback={result.grade.feedback} />
                 <InlineError>{error}</InlineError>
                 <div className="graded-actions">
                   {stale ? (

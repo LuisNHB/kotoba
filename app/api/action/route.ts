@@ -10,10 +10,12 @@ import {
 } from "@/src/server/accounts";
 import { deleteDeck, importDeck, updateDeck, saveGeneratedDeck } from "@/src/server/decks";
 import { openPractice, submitAnswer } from "@/src/server/practice";
+import { createConversation, submitConversationTurn } from "@/src/server/conversation";
 import { errorResponse, providerCall, readBody } from "@/src/server/http";
 import { AppError, insist } from "@/src/shared/errors";
 import { deckDifficulties } from "@/src/content";
 import { generateBatch, batchSize } from "@/src/shared/generation";
+import { conversationMessageLimit, conversationStarters, conversationTopicLimit } from "@/src/shared/types";
 import * as provider from "@/src/providers";
 import { apiKeyProviders, connectionNameLimit } from "@/src/providers/types";
 
@@ -107,6 +109,20 @@ async function dispatch(request: Request) {
           providerCall(() => provider.requestExternal(owner, { ...job, signal: request.signal })),
         request.signal,
       );
+    case "conversation.create":
+      return createConversation(uid, z.object({
+        id: z.uuid(),
+        topic: z.string().trim().min(1).max(conversationTopicLimit),
+        difficulty: level,
+        starter: z.enum(conversationStarters),
+      }).parse(data));
+    case "conversation.turn":
+      return submitConversationTurn(uid, z.object({
+        conversationId: z.uuid(),
+        id: z.uuid(),
+        revision: z.int().nonnegative(),
+        message: z.string().trim().min(1).max(conversationMessageLimit).nullable(),
+      }).parse(data), session.user.selectedConnection ?? undefined, request.signal);
     case "provider.add": {
       const args = z
         .object({

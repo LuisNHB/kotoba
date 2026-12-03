@@ -1,6 +1,8 @@
 # kotoba
 
-kotoba is a self-hosted English-to-Japanese practice site. Each account starts with an independent, editable copy of the ten-sentence **Everyday Japanese · N5** deck. No AI mode works without credentials. Connect an external AI provider for grading and deck generation.
+kotoba is a self-hosted site for English-to-Japanese translation and Japanese conversation practice. Each account starts with an independent, editable copy of the ten-sentence **Everyday Japanese · N5** deck. No AI mode works without credentials. Connect an external AI provider for grading, deck generation, and typed conversation.
+
+To practice conversation, choose **Type** on the Overview and start a chat with a topic, a JLPT level from N5 to N1, and who should speak first. The AI gives corrections when it finds a mistake and replies to an accepted message. **Continue chat** restores the latest saved conversation, including its level and any outstanding correction.
 
 ## Start locally
 
@@ -58,3 +60,11 @@ Browser checks use a fresh SQLite database, disposable accounts, and loopback po
 [Mount Fuji at dawn](public/fuji-at-dawn.webp) was generated with the built-in image generator.
 
 > Use case: illustration-story. One full-bleed landscape artwork for a private Japanese study notebook. Make a beautiful muted Japanese shin-hanga woodblock print: broad snow-capped Mount Fuji beyond a still lake, one windswept dark pine tree framing the left foreground, a few distant wooded islets and tiny shoreline houses, soft rose sky, pale peach clouds, blue-gray and muted teal bands of foothills, dark indigo foreground, delicate natural ink outlines and grainy pigment on washi. Evocative early spring morning. Wide landscape 3:2, mountain and lake clearly visible near middle, strong simple forms that also crop gracefully in a square. Flat front-facing reproduction of the print, no margins, absolutely no text, calligraphy, signatures, frames, or lettering.
+
+[Conversation in a kissaten](public/conversation-cafe.webp) was generated with the built-in image generator.
+
+> Use case: illustration-story. Create a full-bleed landscape Japanese shin-hanga woodblock print for the left panel of Kotoba’s conversation-practice card. Two adults face each other across a small wooden table with teacups in a quiet Japanese kissaten at late afternoon, caught in a natural conversation. Show them in profile or three-quarter profile, with natural gestures and an unposed expression. Keep both faces and the table clustered around the horizontal middle so they survive a shallow panoramic crop. A wide timber window, a hint of rain and a spring street behind it. Use subdued rose and peach light, muted teal, rich ink indigo, and fine natural woodblock outlines, with delicate granular pigment and visible washi texture. It should pair visually with a muted rose-and-indigo shin-hanga print of Mount Fuji reflected in a lake. Wide landscape composition, no borders, text, readable signs, calligraphy, signatures, or watermarks.
+
+[Riverside village at dawn](public/riverside-at-dawn.webp), used on the Conversation card, was generated with the built-in image generator using the Mount Fuji artwork as a reference.
+
+> Use case: illustration-story. Create a standalone 3:2 landscape raster illustration for the Conversation card of a Japanese study app. The supplied Mount Fuji print is a style, palette, and texture reference for a companion print. Depict a quiet arched wooden footbridge over a reflective river near a small traditional Japanese riverside village at dawn, with wooded hills receding behind the rooftops and a flowering branch framing the upper right. Render it as a Japanese woodblock print with the reference's dusty coral sky, peach highlights, deep indigo and slate-teal water and trees, softly layered distance, crisp carved details, and fine paper grain. Keep the bridge and its reflection near the center so they read clearly in a wide crop. Full bleed, no people, no text, no marks or borders.

@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { BookOpen, Play, Layers3, LibraryBig, Check } from "lucide-react";
+import { BookOpen, Play, Layers3, LibraryBig, Check, Keyboard, Mic } from "lucide-react";
 import type { DeckSummary } from "@/src/shared/types";
 export function Level({ level }: { level: string }) {
   return <span className="level">{level}</span>;
@@ -97,6 +97,32 @@ export function EmptyDecks() {
         <Link className="btn primary" href="/decks">
           Manage decks
         </Link>
+      </div>
+    </section>
+  );
+}
+
+export function ConversationFeature() {
+  return (
+    <section className="feature conversation-feature" aria-labelledby="conversation-feature-title">
+      <div className="feature-art">
+        <Image
+          src="/riverside-at-dawn.webp"
+          alt="A wooden footbridge over a river in a Japanese village at dawn"
+          fill
+          sizes="(max-width: 540px) 100vw, (max-width: 1200px) 43vw, 500px"
+        />
+      </div>
+      <div className="feature-content">
+        <h2 id="conversation-feature-title">Conversation</h2>
+        <div className="actions">
+          <Link className="btn primary" href="/conversation">
+            <Keyboard aria-hidden="true" /> Type
+          </Link>
+          <button type="button" className="btn secondary" title="Voice practice is coming later" disabled>
+            <Mic aria-hidden="true" /> Speak
+          </button>
+        </div>
       </div>
     </section>
   );

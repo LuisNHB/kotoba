@@ -27,7 +27,7 @@ export type PublicConnection = {
 
 export type ExternalRequest<T> = {
   connectionId?: string;
-  task: "grade" | "generate" | "review";
+  task: "grade" | "generate" | "review" | "conversation";
   system: string;
   input: string;
   schema: object;

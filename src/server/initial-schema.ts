@@ -55,4 +55,17 @@ CREATE TABLE IF NOT EXISTS generated_jobs (
   id TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   deck_id TEXT REFERENCES decks(id) ON DELETE SET NULL, PRIMARY KEY(user_id, id)
 );
+
+CREATE TABLE IF NOT EXISTS conversations (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  topic TEXT NOT NULL, difficulty TEXT NOT NULL CHECK(difficulty IN ('N5','N4','N3','N2','N1')),
+  starter TEXT NOT NULL CHECK(starter IN ('ai','you')), revision INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS conversations_owner ON conversations(user_id, updated_at DESC);
+CREATE TABLE IF NOT EXISTS conversation_turns (
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL, id TEXT NOT NULL, message TEXT, reply TEXT, feedback TEXT NOT NULL,
+  PRIMARY KEY(conversation_id, position), UNIQUE(conversation_id, id), CHECK(message IS NOT NULL OR reply IS NOT NULL)
+);
 `;

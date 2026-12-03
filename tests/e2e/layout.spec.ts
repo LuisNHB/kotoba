@@ -16,7 +16,9 @@ test("dark narrow-screen controls and feedback reflow when the usable viewport s
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.locator("body")).toHaveCSS("background-color", "rgb(25, 25, 29)");
   await expect(page.getByRole("banner")).toHaveCSS("background-color", "rgb(32, 32, 36)");
-  await expect(page.locator(".feature")).toHaveCSS("background-color", "rgb(32, 32, 36)");
+  await expect(page.locator(".feature").filter({ has: page.getByRole("heading", { name: "Everyday Japanese" }) }))
+    .toHaveCSS("background-color", "rgb(32, 32, 36)");
+  await expect(page.getByRole("region", { name: "Conversation" })).toHaveCSS("background-color", "rgb(32, 32, 36)");
   await fitsViewport(page);
   await page.screenshot({ path: info.outputPath("narrow-overview.png"), fullPage: true });
   const nav = page.getByRole("navigation", { name: "Main navigation" });

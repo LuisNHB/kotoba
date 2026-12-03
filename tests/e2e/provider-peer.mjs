@@ -41,7 +41,8 @@ globalThis.fetch = async (input, init) => {
   if (url.pathname === "/v1/models") return Response.json({ data: [{ id: model }, { id: deckModel }] });
   if (url.pathname !== "/v1/responses") return new Response(null, { status: 404 });
   const body = String(init?.body || "");
-  const requestedModel = JSON.parse(body).model;
+  const parsed = JSON.parse(body);
+  const requestedModel = parsed.model;
   const probe = body.includes("Verify this connection.");
   const generating = body.includes("Create one English-to-Japanese practice deck");
   const reviewing = body.includes("Check the supplied English-to-Japanese deck");
@@ -54,6 +55,26 @@ globalThis.fetch = async (input, init) => {
       return Response.json({ error: { message: "Expected the saved grading model." } }, { status: 403 });
     }
     value = generating ? deck : { reviews: [{ card: 1, issue: null }] };
+  } else if (body.includes("Be a Japanese conversation partner.")) {
+    const text = parsed.input.findLast((entry) => entry.role === "user").content[0].text;
+    const { message, topic, difficulty, history } = JSON.parse(text);
+    const opening = "こんにちは。お茶は好きですか。";
+    if (topic === "Talking about tea" && difficulty !== "N4") {
+      return Response.json({ error: { message: "Expected the saved conversation difficulty." } }, { status: 403 });
+    }
+    if (message === null) {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      value = { reply: opening, feedback: [] };
+    } else if (message === "毎朝に、水に飲む。") {
+      value = { reply: null, feedback: earlier.feedback };
+    } else if (message === "毎朝、水を飲みます。") {
+      if (history.length !== 1 || history[0].reply !== opening || history[0].message !== null) {
+        return Response.json({ error: { message: "Expected the accepted opening as context." } }, { status: 403 });
+      }
+      value = { reply: "そうですか。朝はお茶も飲みますか。", feedback: [] };
+    } else {
+      value = { reply: "しとしと降る雨も、京都の街並みにはよく似合いますね。", feedback: [] };
+    }
   } else if (body.includes("毎朝に、水に飲む。")) {
     value = body.includes("Recheck every field") ? earlier : badAnchor;
   } else if (body.includes("公園へ行きました。")) {

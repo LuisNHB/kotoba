@@ -67,7 +67,7 @@ test("Japanese IME, held Enter, cross-device resume and the ten-card 60% origina
   await page.locator(".print img").evaluate((image: HTMLImageElement) => image.decode());
   await page.screenshot({ path: info.outputPath("desktop-sign-in.png") });
   const account = await join(page);
-  await page.locator(".feature-art img").evaluate((image: HTMLImageElement) => image.decode());
+  await page.getByRole("img", { name: "Mount Fuji reflected in a lake at dawn" }).evaluate((image: HTMLImageElement) => image.decode());
   await page.screenshot({ path: info.outputPath("desktop-overview.png"), fullPage: true });
   await page.getByRole("link", { name: "Start practice" }).click();
   await expectPrompt(page, 0);

@@ -131,7 +131,8 @@ export async function requestExternal<T>(
   const ordered = [primary, ...rows.filter((c) => c.id !== primaryId)].filter((c) =>
     c.enabled && c.status === "ready"
   );
-  const budget = request.task === "grade" ? 95_000 : 150_000;
+  const interactive = request.task === "grade" || request.task === "conversation";
+  const budget = interactive ? 95_000 : 150_000;
   const expires = Date.now() + budget;
   const deadline = AbortSignal.timeout(budget);
   let last: ProviderError | undefined;
@@ -141,7 +142,7 @@ export async function requestExternal<T>(
     const share = Math.max(1, Math.floor((expires - Date.now()) / (ordered.length - i)));
     const signal = AbortSignal.any([
       deadline,
-      AbortSignal.timeout(Math.min(share, request.task === "grade" ? 32_000 : 55_000)),
+      AbortSignal.timeout(Math.min(share, interactive ? 32_000 : 55_000)),
       ...(request.signal ? [request.signal] : []),
     ]);
     try {
@@ -174,7 +175,9 @@ export async function requestExternal<T>(
   }
   throw new ProviderError(
     (last ? last.message + " " : "") +
-      "No enabled connection completed the request. Retry or choose another AI mode in Settings.",
+      (request.task === "conversation"
+        ? "No enabled connection completed the request. Retry or check your connections in Settings."
+        : "No enabled connection completed the request. Retry or choose another AI mode in Settings."),
     last?.reason || "unavailable",
   );
 }

@@ -3,7 +3,7 @@ import { LibraryBig } from "lucide-react";
 import { getSession } from "@/src/server/session";
 import { catalogue, history } from "@/src/server/decks";
 import { Auth } from "@/components/auth";
-import { Feature, EmptyDecks, DeckRows } from "@/components/overview";
+import { ConversationFeature, Feature, EmptyDecks, DeckRows } from "@/components/overview";
 import { Progress } from "@/components/progress";
 import { Onboarding } from "@/components/onboarding";
 export default async function Home({ searchParams }: { searchParams: Promise<{ register?: string }> }) {
@@ -18,7 +18,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ r
         <div className="eyebrow">Overview</div>
         <h1>Your practice</h1>
       </div>
-      {deck ? <Feature deck={deck} /> : <EmptyDecks />}
+      <div className="overview-features">
+        {deck ? <Feature deck={deck} /> : <EmptyDecks />}
+        <ConversationFeature />
+      </div>
       {!user.onboarded && <Onboarding />}
       <Progress decks={decks} days={history(user.id)} compact />
       {decks.length > 0 && (

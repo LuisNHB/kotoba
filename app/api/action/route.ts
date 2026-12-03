@@ -1,12 +1,9 @@
 import { z } from "zod";
-import { checkOrigin, clearCookie, getSession, signIn } from "@/src/server/session";
+import { checkOrigin, clearCookie, getSession, signInWithCredentials } from "@/src/server/session";
 import {
-  authenticate,
   changePreferences,
-  register,
   revokeSession,
   settings,
-  throttle,
 } from "@/src/server/accounts";
 import { deleteDeck, importDeck, updateDeck, saveGeneratedDeck } from "@/src/server/decks";
 import { openPractice, submitAnswer } from "@/src/server/practice";
@@ -30,7 +27,6 @@ const cursor = z.object({
   seq: z.int().nonnegative(),
   round: z.string().max(100),
 });
-const credentials = z.object({ username: z.string().min(1).max(40), password: z.string().min(1).max(256) });
 const batch = z.object({
   topic: z.string().trim().min(1).max(400),
   count: z.int().min(1).max(batchSize),
@@ -43,12 +39,7 @@ async function dispatch(request: Request) {
     .object({ action: z.string(), data: z.record(z.string(), z.unknown()).default({}) })
     .parse(await readBody(request));
   if (action === "login" || action === "register") {
-    const { username, password } = credentials.parse(data);
-    const ip =
-      process.env.KOTOBA_TRUST_PROXY === "true" ? request.headers.get("x-real-ip") || "site" : "site";
-    throttle("auth:" + ip, 100);
-    const id = action === "login" ? await authenticate(username, password) : await register(username, password);
-    await signIn(id);
+    await signInWithCredentials(request, action, data);
     return {};
   }
   const session = await getSession();
@@ -160,12 +151,12 @@ async function dispatch(request: Request) {
     case "provider.disconnect":
     case "provider.remove": {
       const id = key.parse(data.id);
-      await providerCall(() =>
+      const revocationConfirmed = await providerCall(() =>
         action === "provider.remove"
           ? provider.removeConnection(uid, id)
           : provider.disconnectConnection(uid, id),
       );
-      break;
+      return { connections: provider.listConnections(uid), revocationConfirmed };
     }
     case "generate.batch": {
       const spec = batch.parse(data);

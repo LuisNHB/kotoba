@@ -12,10 +12,14 @@ import { InlineError } from "./ui/feedback";
 export function SettingsPanel({
   initial,
   initialConnections,
+  planAvailable,
+  planNotice,
   children,
 }: {
   initial: UserSettings;
   initialConnections: PublicConnection[];
+  planAvailable: boolean;
+  planNotice?: string;
   children: ReactNode;
 }) {
   const [user, setUser] = useState(initial),
@@ -116,6 +120,8 @@ export function SettingsPanel({
             connections={connections}
             setConnections={setConnections}
             onChange={() => router.refresh()}
+            planAvailable={planAvailable}
+            planNotice={planNotice}
           />
           {children}
           <section className="panel setting" id="appearance">

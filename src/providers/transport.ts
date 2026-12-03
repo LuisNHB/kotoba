@@ -2,6 +2,7 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogle } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
 import { generateText, jsonSchema, Output, type SystemModelMessage } from "ai";
+import { EventSourceParserStream } from "eventsource-parser/stream";
 import { z } from "zod";
 import { toProviderSchema } from "@/src/content/schemas";
 import { digest } from "./crypto";
@@ -18,6 +19,7 @@ const claude = "https://api.anthropic.com/v1";
 const gemini = "https://generativelanguage.googleapis.com/v1beta";
 const catalogURLs: Record<ProviderKind, string> = {
   openai: openAI + "/models",
+  chatgpt: openAI + "/models",
   anthropic: claude + "/models?limit=1000",
   google: gemini + "/models?pageSize=100",
 };
@@ -33,6 +35,9 @@ const modelList = z.object({
   })),
   has_more: z.boolean().optional(),
   last_id: id.nullish(),
+});
+const planList = z.object({
+  models: z.array(z.object({ slug: id, display_name: label, visibility: z.string() })),
 });
 const geminiList = z.object({
   models: z.array(z.object({
@@ -80,6 +85,10 @@ export async function enumerateModels(
       const res = await fetch(url, { headers, signal, cache: "no-store", redirect: "error" });
       if (!res.ok) throw { statusCode: res.status };
       const value: unknown = await res.json();
+      if (kind === "chatgpt") {
+        return planList.parse(value).models.filter((m) => m.visibility === "list")
+          .map((m) => ({ id: m.slug, label: m.display_name || m.slug, format: "native" }));
+      }
       if (kind === "google") {
         const list = geminiList.parse(value);
         for (const model of list.models) {
@@ -132,11 +141,89 @@ function formatRejected(status: unknown, message: unknown) {
     /text\.format|response.?format|json.?schema|structured.?output|output.?format|format.type/i.test(message);
 }
 
+function streamError(response: { error?: { code?: string } } | undefined) {
+  const code = response?.error?.code;
+  if (code === "subscription_sharing_usage_limit_exceeded") {
+    return new ProviderError(
+      "The ChatGPT plan or this app reached a usage limit. Review usage in ChatGPT Settings.",
+      "quota",
+    );
+  }
+  if (code === "subscription_sharing_invalid_user") {
+    return new ProviderError("Reconnect your ChatGPT plan in Settings.", "auth");
+  }
+  return new ProviderError(
+    "The ChatGPT plan could not complete this request. Check plan access and try again.",
+    "unavailable",
+  );
+}
+
+// The plan route requires streaming through response.completed and rejects several
+// normal API settings, including max_output_tokens. Bound the stream on our side.
+async function planOutput(a: Attempt, prefix: string, schema: Record<string, unknown>) {
+  const response = await fetch(openAI + "/responses", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + a.credential, "Content-Type": "application/json" },
+    cache: "no-store",
+    redirect: "error",
+    signal: a.signal,
+    body: JSON.stringify({
+      model: a.model.id,
+      store: false,
+      stream: true,
+      instructions: prefix,
+      input: [{ role: "user", content: a.request.input }],
+      ...(a.model.format !== "text" &&
+        {
+          text: { format: { type: "json_schema", name: "kotoba_" + a.request.task, strict: true, schema } },
+        }),
+    }),
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    if (formatRejected(response.status, error?.error?.param ?? error?.error?.message)) {
+      throw new UnsupportedFormat();
+    }
+    if (error?.error?.code?.startsWith?.("subscription_sharing_")) throw streamError(error);
+    throw { statusCode: response.status };
+  }
+  if (!response.body) throw streamError(undefined);
+  const events = response.body.pipeThrough(new TextDecoderStream())
+    .pipeThrough(new EventSourceParserStream({ maxBufferSize: 384_000 })).getReader();
+  let text = "";
+  const limit = a.request.task === "generate" ? 64_000 : 16_000;
+  try {
+    for (;;) {
+      const { done, value } = await events.read();
+      if (done) break;
+      if (value.data === "[DONE]") break;
+      const event = JSON.parse(value.data);
+      if (event.type === "response.output_text.delta" && typeof event.delta === "string") text += event.delta;
+      if (text.length > limit) {
+        throw new ProviderError("The model response exceeded the output budget.", "format");
+      }
+      if (
+        event.type === "response.failed" || event.type === "error" || event.type === "response.incomplete"
+      ) throw streamError(event.response ?? { error: event });
+      if (event.type === "response.completed") {
+        if (event.response?.status && event.response.status !== "completed") {
+          throw streamError(event.response ?? { error: event });
+        }
+        return JSON.parse(text);
+      }
+    }
+    throw new ProviderError("The ChatGPT stream was interrupted before completion.", "unavailable");
+  } finally {
+    await events.cancel().catch(() => {});
+  }
+}
+
 async function infer(a: Attempt): Promise<unknown> {
   const schema = toProviderSchema(a.request.schema as Record<string, unknown>);
   const prefix = a.model.format === "text"
     ? a.request.system + "\nReturn only a JSON object with this schema.\n" + JSON.stringify(schema)
     : a.request.system;
+  if (a.kind === "chatgpt") return planOutput(a, prefix, schema);
   const cacheKey = digest(JSON.stringify([a.owner, a.kind, a.model.id, a.request.task, prefix, schema]));
   const anthropic = a.kind === "anthropic";
   const explicit = a.kind === "openai" && modernCache(a.model.id);

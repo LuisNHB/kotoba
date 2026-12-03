@@ -5,10 +5,10 @@ import { act, errorText } from "@/src/shared/client";
 import { Button } from "./ui/button";
 import { InlineError } from "./ui/feedback";
 import Image from "next/image";
-export function Auth({ registering = false }: { registering?: boolean }) {
+export function Auth({ registering = false, initialError = "" }: { registering?: boolean; initialError?: string }) {
   const [join, setJoin] = useState(registering),
     [visible, setVisible] = useState(false),
-    [error, setError] = useState(""),
+    [error, setError] = useState(initialError),
     [busy, setBusy] = useState(false);
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -53,7 +53,8 @@ export function Auth({ registering = false }: { registering?: boolean }) {
               ? "Create an account to start practicing Japanese."
               : "Sign in to your Japanese practice space."}
           </p>
-          <form onSubmit={submit} key={String(join)} method="post" action="/api/action">
+          <form onSubmit={submit} key={String(join)} method="post" action="/auth/session">
+            <input type="hidden" name="action" value={join ? "register" : "login"} />
             <label>
               Username
               <input

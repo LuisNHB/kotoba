@@ -8,6 +8,14 @@ Set `KOTOBA_ENCRYPTION_KEY` to a base64-encoded 32-byte key in the Node host env
 
 OpenAI, Claude (Anthropic), and Gemini API keys work for grading, deck generation, and conversation. Kotoba loads the provider’s model catalog and verifies the selected model. Deck generation, translation review, and conversation use the model saved on the preferred grading connection, or on the first enabled connection when no preference is set. This also applies when sentence grading is set to No AI.
 
+## Sign in with ChatGPT on local Kotoba
+
+Eligible ChatGPT plans can cover grading and deck generation through OpenAI’s sign-in flow. The connection uses the allowance or credits you authorize in ChatGPT. An API key is unnecessary for this connection. [OpenAI’s guide for local apps](https://developers.openai.com/siwc/token-sharing-open-source)
+
+Set `OPENAI_PLAN_LOCAL=true` for your local installation and set `OPENAI_PLAN_HOST_ID` to a persistent value from `node -p '"urn:uuid:"+crypto.randomUUID()'`. Keep the same host ID and `KOTOBA_ENCRYPTION_KEY` across restarts. Restart Kotoba and choose **Continue with ChatGPT** under **Settings → External connections** from your existing Kotoba session. OpenAI returns to `http://127.0.0.1:3000/auth/callback` on the default port. Kotoba then returns to the address where you started, such as `http://localhost:3000`. After a successful connection, Kotoba selects ChatGPT for grading.
+
+Kotoba verifies access with a small synthetic request before saving the connection. Credentials are encrypted in SQLite. Disconnect the connection in Kotoba or manage access in [ChatGPT usage settings](https://chatgpt.com/settings/usage).
+
 ## Fallback and caching
 
 An explicit external request tries its selected connection/model, then each other enabled connection once in saved order, using each fallback's selected model. **Enabling a metered key makes it eligible to take over automatically.** Disable it to exclude it. A failed format can receive one bounded repair on the same connection. Errors exposed to the browser contain fixed messages. Provider failures produce no learning verdict.

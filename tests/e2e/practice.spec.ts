@@ -33,6 +33,18 @@ async function expectStaticResult(page: Page, index: number, original: string, c
   }
 }
 
+test("the native sign-in form works before client-side code loads", async ({ page, browser }) => {
+  const account = await join(page);
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  try {
+    const native = await context.newPage();
+    await signIn(native, account);
+    await expect(native).toHaveURL(origin + "/");
+  } finally {
+    await context.close();
+  }
+});
+
 test("the localhost alias accepts only same-origin actions", async ({ page }) => {
   const account = await join(page);
   const alias = new URL(origin);

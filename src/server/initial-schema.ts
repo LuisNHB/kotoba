@@ -51,6 +51,10 @@ CREATE TABLE IF NOT EXISTS provider_connections (
   status TEXT NOT NULL DEFAULT 'ready'
 );
 CREATE INDEX IF NOT EXISTS providers_owner ON provider_connections(user_id, position);
+CREATE TABLE IF NOT EXISTS oauth_states (
+  state TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  session_hash TEXT NOT NULL, payload TEXT NOT NULL, expires INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS generated_jobs (
   id TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   deck_id TEXT REFERENCES decks(id) ON DELETE SET NULL, PRIMARY KEY(user_id, id)

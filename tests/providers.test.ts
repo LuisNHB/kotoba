@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { before, beforeEach, test, type TestContext } from "node:test";
 import { randomBytes } from "node:crypto";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { gradingSchema, validateGrade } from "../src/content";
 import { seal, unseal } from "../src/providers/crypto";
 
@@ -287,4 +288,117 @@ test("deck generation uses the saved model and repairs its schema capability", a
     store.catalog(store.connectionRow("one", conn.id)).find((m) => m.id === "gpt-4.1-mini")?.format,
     "text",
   );
+});
+
+test("local ChatGPT OAuth verifies a plan, grades through Responses, and refreshes and revokes its grant", async (t) => {
+  const env = { APP_ORIGIN: "http://localhost:3000", OPENAI_PLAN_LOCAL: "true",
+    OPENAI_PLAN_HOST_ID: "urn:uuid:41656a59-2c69-4a2d-b917-faf2d40adb09" };
+  for (const [key, value] of Object.entries(env)) {
+    const prior = process.env[key];
+    process.env[key] = value;
+    t.after(() => prior === undefined ? delete process.env[key] : process.env[key] = prior);
+  }
+  const { startPlan, receivePlanCallback, finishPlan } = await import("../src/providers/oauth");
+  const { planBrowserOrigin } = await import("../src/providers/plan-config");
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const jwk = { ...await exportJWK(publicKey), kid: "kotoba-test", alg: "RS256" };
+  const issuer = "https://auth.openai.com";
+  const client = "oaiapp_fixture";
+  const scope = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
+  const account = { user: { id: "one" }, sessionHash: "session-one" };
+  let nonce = "";
+  let challenge = "";
+  let refreshed = false;
+  let revoked = false;
+  let failStream = false;
+  const { digest } = await import("../src/providers/crypto");
+  fakeProvider(t, async ({ url, headers, body }) => {
+    if (url === issuer + "/.well-known/openid-configuration") return json({
+      issuer, authorization_endpoint: issuer + "/api/accounts/authorize",
+      token_endpoint: issuer + "/api/accounts/oauth/token", jwks_uri: issuer + "/jwks",
+      revocation_endpoint: issuer + "/api/accounts/oauth/revoke",
+    });
+    if (url === issuer + "/jwks") return json({ keys: [jwk] });
+    if (url === issuer + "/api/accounts/oauth/token") {
+      const grant = new URLSearchParams(body);
+      assert.equal(grant.get("client_id"), client);
+      assert.equal(grant.get("resource"), "https://api.openai.com/v1");
+      if (grant.get("grant_type") === "refresh_token") {
+        assert.equal(grant.get("refresh_token"), "fixture-refresh");
+        refreshed = true;
+        return json({ access_token: "renewed-access", refresh_token: "renewed-refresh", token_type: "Bearer", expires_in: 3600 });
+      }
+      assert.equal(grant.get("grant_type"), "authorization_code");
+      assert.equal(grant.get("redirect_uri"), "http://127.0.0.1:3000/auth/callback");
+      assert.equal(digest(grant.get("code_verifier")!), challenge);
+      const identity = await new SignJWT({ nonce }).setIssuer(issuer).setAudience(client).setSubject("fixture-user")
+        .setIssuedAt().setExpirationTime("5m").setProtectedHeader({ alg: "RS256", kid: jwk.kid }).sign(privateKey);
+      return json({ id_token: identity, scope, access_token: "fixture-access", refresh_token: "fixture-refresh",
+        token_type: "Bearer", expires_in: 30 });
+    }
+    if (url === issuer + "/api/accounts/oauth/revoke") {
+      assert.equal(new URLSearchParams(body).get("token"), "renewed-refresh");
+      revoked = true;
+      return new Response(null, { status: 204 });
+    }
+    if (url === "https://api.openai.com/v1/models") {
+      assert.equal(headers.get("authorization"), "Bearer fixture-access");
+      return json({ models: [{ slug: openAIModel, display_name: "GPT fixture", visibility: "list" },
+        { slug: "hidden-fixture", visibility: "hide" }] });
+    }
+    if (url === "https://api.openai.com/v1/responses") {
+      const params = JSON.parse(body);
+      assert.equal(params.model, openAIModel);
+      assert.equal(params.stream, true);
+      assert.equal(params.store, false);
+      assert.ok(Array.isArray(params.input));
+      assert.equal(params.max_output_tokens, undefined);
+      const verify = params.instructions === "Verify this connection. Return the requested JSON object.";
+      assert.equal(headers.get("authorization"), verify ? "Bearer fixture-access" : "Bearer renewed-access");
+      const output = JSON.stringify(verify ? { ready: true } : good);
+      const records = [{ type: "response.output_text.delta", delta: output },
+        ...(failStream ? [] : [{ type: "response.completed", response: { status: "completed" } }])];
+      return new Response(records.map((record) => "data: " + JSON.stringify(record) + "\n\n").join(""),
+        { headers: { "content-type": "text/event-stream" } });
+    }
+  });
+  const returnOrigin = "http://localhost:3000";
+  assert.equal(planBrowserOrigin("localhost:3000"), returnOrigin);
+  assert.equal(planBrowserOrigin("127.0.0.1:3000"), "http://127.0.0.1:3000");
+  assert.equal(planBrowserOrigin("example.com:3000"), undefined);
+  const auth = await startPlan(account, { returnOrigin });
+  assert.equal(auth.origin, issuer);
+  assert.equal(auth.searchParams.get("client_id"), "dynamic_agent_client");
+  assert.equal(auth.searchParams.get("scope"), scope);
+  nonce = auth.searchParams.get("nonce")!;
+  challenge = auth.searchParams.get("code_challenge")!;
+  const callback = new URL(auth.searchParams.get("redirect_uri")!);
+  callback.search = new URLSearchParams({ state: auth.searchParams.get("state")!, code: "fixture-code", client_id: client }).toString();
+  const completion = receivePlanCallback(callback);
+  assert.equal(completion.origin, returnOrigin);
+  assert.equal(completion.pathname, "/auth/complete");
+  assert.equal(completion.searchParams.has("code"), false);
+  assert.throws(() => receivePlanCallback(callback), /expired/);
+  await assert.rejects(() => finishPlan({ ...account, sessionHash: "another-session" }, completion), /expired/);
+  await assert.rejects(() => finishPlan(account, new URL(completion.pathname + completion.search, callback.origin)), /expired/);
+  await finishPlan(account, completion);
+  await assert.rejects(() => finishPlan(account, completion), /expired/);
+  const [connection] = api.listConnections("one");
+  assert.equal(connection.kind, "chatgpt");
+  assert.deepEqual(connection.models, [{ id: openAIModel, label: "GPT fixture" }]);
+  assert.equal(connection.maskedSecret, "");
+  assert.doesNotMatch(JSON.stringify(connection), /fixture-access|fixture-refresh/);
+  const { settings } = await import("../src/server/accounts");
+  assert.equal(settings("one").mode, "external");
+  assert.equal(settings("one").selectedConnection, connection.id);
+  assert.deepEqual(await api.requestExternal("one", { ...grade, connectionId: connection.id }), { value: good });
+  assert.equal(refreshed, true);
+  failStream = true;
+  await assert.rejects(() => api.requestExternal("one", { ...grade, connectionId: connection.id }), /interrupted/);
+  assert.equal(await api.disconnectConnection("one", connection.id), true);
+  assert.equal(revoked, true);
+  assert.equal(api.listConnections("one")[0].status, "disconnected");
+  assert.equal(settings("one").selectedConnection, null);
+  const reconnect = await startPlan(account, { returnOrigin, connectionId: connection.id });
+  assert.equal(reconnect.searchParams.get("client_id"), client);
 });

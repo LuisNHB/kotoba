@@ -1,7 +1,8 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
-import { lookupSession, newSession } from "./accounts";
+import { z } from "zod";
+import { authenticate, lookupSession, newSession, register, throttle } from "./accounts";
 import { insist } from "../shared/errors";
 
 const loopbackHosts = ["localhost", "127.0.0.1", "[::1]"];
@@ -31,6 +32,15 @@ export async function signIn(uid: string) {
     ...cookieOptions(),
     expires: new Date(expires),
   });
+}
+const credentials = z.object({ username: z.string().min(1).max(40), password: z.string().min(1).max(256) });
+
+export async function signInWithCredentials(request: Request, action: "login" | "register", data: unknown) {
+  const { username, password } = credentials.parse(data);
+  const ip = process.env.KOTOBA_TRUST_PROXY === "true" ? request.headers.get("x-real-ip") || "site" : "site";
+  throttle("auth:" + ip, 100);
+  const id = action === "login" ? await authenticate(username, password) : await register(username, password);
+  await signIn(id);
 }
 export async function clearCookie() {
   (await cookies()).set(cookieName(), "", { ...cookieOptions(), maxAge: 0 });

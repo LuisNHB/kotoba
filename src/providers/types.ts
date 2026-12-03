@@ -1,12 +1,24 @@
 export const apiKeyProviders = ["openai", "anthropic", "google"] as const;
-export type ProviderKind = typeof apiKeyProviders[number];
+export type ApiKeyProvider = typeof apiKeyProviders[number];
+export type ProviderKind = ApiKeyProvider | "chatgpt";
 export const providerNames: Record<ProviderKind, string> = {
   openai: "OpenAI",
   anthropic: "Claude (Anthropic)",
   google: "Gemini (Google)",
+  chatgpt: "ChatGPT plan",
 };
 export const connectionNameLimit = 64;
 export type ConnectionStatus = "ready" | "reconnect" | "disconnected";
+
+export type PlanSecret = {
+  type: "plan";
+  clientId: string;
+  subject: string;
+  scope?: string;
+  accessToken?: string;
+  refreshToken?: string;
+  expiresAt?: number;
+};
 
 export type ModelChoice = {
   id: string;
@@ -40,7 +52,7 @@ export type ExternalRequest<T> = {
 export class ProviderError extends Error {
   constructor(
     message: string,
-    public readonly reason: "setup" | "auth" | "quota" | "unavailable" | "format" = "setup",
+    public readonly reason: "setup" | "auth" | "quota" | "unavailable" | "format" | "denied" | "expired" = "setup",
   ) {
     super(message);
     this.name = "ProviderError";

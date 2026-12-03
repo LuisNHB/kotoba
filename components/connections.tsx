@@ -8,8 +8,10 @@ type Props = {
   connections: PublicConnection[];
   setConnections: (v: PublicConnection[]) => void;
   onChange: () => void;
+  planAvailable: boolean;
+  planNotice?: string;
 };
-export function Connections({ connections, setConnections, onChange }: Props) {
+export function Connections({ connections, setConnections, onChange, planAvailable, planNotice }: Props) {
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [confirm, setConfirm] = useState<{ id: string; action: "remove" | "disconnect" } | null>(null);
@@ -17,13 +19,16 @@ export function Connections({ connections, setConnections, onChange }: Props) {
     setBusy(true);
     setError("");
     try {
-      const r = await act<{ connections: PublicConnection[] }>(
+      const r = await act<{ connections: PublicConnection[]; revocationConfirmed?: boolean }>(
         "provider." + action,
         data,
       );
       setConnections(r.connections);
       onChange();
       notify(message);
+      if (r.revocationConfirmed === false) {
+        setError("Kotoba disconnected the plan. To revoke access with OpenAI, open ChatGPT Settings → Usage.");
+      }
       return true;
     } catch (e) {
       setError(errorText(e));
@@ -46,13 +51,14 @@ export function Connections({ connections, setConnections, onChange }: Props) {
         your selected connection fails, kotoba tries enabled connections in the order below. A metered key can
         incur charges automatically.
       </p>
+      {planNotice && <p role="status">{planNotice}</p>}
       {connections.map((c, i) => (
         <div key={c.id} className="connection">
           <div className="section-heading">
             <div>
               <strong>{c.name}</strong>
               <p>
-                {providerNames[c.kind] + " API key"}{" "}
+                {providerNames[c.kind]}{c.kind !== "chatgpt" && " API key"}{" "}
                 · {c.status} {c.maskedSecret}
               </p>
             </div>
@@ -95,7 +101,7 @@ export function Connections({ connections, setConnections, onChange }: Props) {
                 onChange={(e) => perform("update", { id: c.id, model: e.target.value }, "Model verified.")}
               >
                 {c.models.map((m) => (
-                  <option key={m.id} value={m.id}>{m.id}</option>
+                  <option key={m.id} value={m.id}>{c.kind === "chatgpt" ? m.label : m.id}</option>
                 ))}
               </select>
             </label>
@@ -122,20 +128,28 @@ export function Connections({ connections, setConnections, onChange }: Props) {
                 Connection name
                 <input name="name" defaultValue={c.name} required maxLength={connectionNameLimit} />
               </label>
-              <label>
-                Replacement API key
-                <input
-                  type="password"
-                  autoComplete="off"
-                  name="key"
-                  placeholder="Enter a new key to replace the saved one"
-                />
-              </label>
+              {c.kind !== "chatgpt" && (
+                <label>
+                  Replacement API key
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    name="key"
+                    placeholder="Enter a new key to replace the saved one"
+                  />
+                </label>
+              )}
               <button className="btn secondary" disabled={busy}>
                 Save connection
               </button>
             </form>
           </details>
+          {c.kind === "chatgpt" && c.status !== "ready" && planAvailable && (
+            <form method="post" action="/api/oauth/start">
+              <input type="hidden" name="connectionId" value={c.id} />
+              <button className="btn secondary" disabled={busy}>Reconnect ChatGPT</button>
+            </form>
+          )}
           <div className="actions">
             <button
               className="textbtn"
@@ -199,6 +213,15 @@ export function Connections({ connections, setConnections, onChange }: Props) {
           {busy ? "Checking…" : "Verify and save"}
         </button>
       </form>
+      {planAvailable && (
+        <form method="post" action="/api/oauth/start">
+          <p>Use your ChatGPT plan allowance for grading and deck generation.</p>
+          <button className="btn secondary" disabled={busy}>Continue with ChatGPT</button>
+        </form>
+      )}
+      {connections.some((connection) => connection.kind === "chatgpt") && (
+        <a className="textbtn" href="https://chatgpt.com/settings/usage" rel="noreferrer">Manage ChatGPT usage</a>
+      )}
       <InlineError>{error}</InlineError>
       <Decision
         open={!!confirm}

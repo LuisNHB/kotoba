@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/src/server/db";
 import { providerConnections, users } from "@/src/server/schema";
 import { ensureEncryption } from "./crypto";
+import { accessFor, registration, revokePlan } from "./oauth";
 import {
   catalog,
   connectionFilter,
@@ -9,12 +10,14 @@ import {
   connectionRow,
   connectionRows,
   encryptKey,
+  encryptPlan,
   insertConnection,
   readKey,
+  readPlan,
   retiredConnection,
 } from "./store";
 import { enumerateModels, selectModel, validatedInference, verifyInference } from "./transport";
-import { apiKeyProviders, type ExternalRequest, ProviderError, type ProviderKind, safeProviderError } from "./types";
+import { apiKeyProviders, type ApiKeyProvider, type ExternalRequest, ProviderError, safeProviderError } from "./types";
 
 export { listConnections, reorderConnections } from "./store";
 
@@ -26,7 +29,7 @@ function newKey(value: string) {
   return key;
 }
 
-async function verifiedModels(owner: string, kind: ProviderKind, key: string, model?: string) {
+async function verifiedModels(owner: string, kind: ApiKeyProvider, key: string, model?: string) {
   const signal = AbortSignal.timeout(40_000);
   const choices = await enumerateModels(kind, key, signal);
   const selected = selectModel(choices, model);
@@ -36,7 +39,7 @@ async function verifiedModels(owner: string, kind: ProviderKind, key: string, mo
 
 export async function addKey(
   userId: string,
-  options: { kind: ProviderKind; name: string; key: string; model?: string },
+  options: { kind: ApiKeyProvider; name: string; key: string; model?: string },
 ) {
   if (!apiKeyProviders.includes(options.kind)) throw new ProviderError("Choose a supported API provider.");
   const name = connectionName(options.name);
@@ -54,15 +57,24 @@ async function saveSettings(userId: string, id: string, patch: ConnectionPatch, 
   let model = patch.model ?? row.model;
   let choices = catalog(row);
   let secret = row.secret;
+  let expectedSecret = row.secret;
   let status = row.status;
   if (patch.key !== undefined) {
+    if (row.kind === "chatgpt") throw new ProviderError("Reconnect ChatGPT using browser authorization.");
     const key = newKey(patch.key);
     ({ choices, model } = await verifiedModels(userId, row.kind, key, model || undefined));
     secret = encryptKey(row, key);
     status = "ready";
   } else if (refresh || (patch.model !== undefined && patch.model !== row.model)) {
     const signal = AbortSignal.timeout(40_000);
-    const key = readKey(row);
+    const key = row.kind === "chatgpt" ? await accessFor(row, signal) : readKey(row);
+    if (row.kind === "chatgpt") {
+      const current = connectionRow(userId, id);
+      if (current.status !== "ready" || readPlan(current).accessToken !== key) {
+        throw new ProviderError("The ChatGPT connection changed. Try again.");
+      }
+      expectedSecret = secret = current.secret;
+    }
     if (refresh) {
       choices = await enumerateModels(row.kind, key, signal);
       if (!patch.model && !choices.some((m) => m.id === model)) model = selectModel(choices).id;
@@ -79,7 +91,8 @@ async function saveSettings(userId: string, id: string, patch: ConnectionPatch, 
     .set({ name, enabled, model, models: JSON.stringify(choices), secret, status })
     .where(and(
       connectionFilter(userId, id),
-      eq(providerConnections.secret, row.secret),
+      eq(providerConnections.secret, expectedSecret),
+      eq(providerConnections.status, row.status),
       eq(providerConnections.enabled, row.enabled),
       eq(providerConnections.model, row.model),
       eq(providerConnections.name, row.name),
@@ -97,23 +110,28 @@ export function refreshModels(userId: string, id: string) {
 }
 
 function forget(userId: string, id: string, remove: boolean) {
-  db.transaction((tx) => {
+  const plan = db.transaction((tx) => {
     const filter = connectionFilter(userId, id);
+    const row = connectionRow(userId, id);
+    const plan = row.kind === "chatgpt" && row.secret ? readPlan(row) : undefined;
+    const secret = plan && !remove ? encryptPlan(row, registration(plan)) : "";
     const { changes } = remove
       ? tx.delete(providerConnections).where(filter).run()
-      : tx.update(providerConnections).set({ enabled: false, status: "disconnected", secret: "" }).where(filter).run();
+      : tx.update(providerConnections).set({ enabled: false, status: "disconnected", secret }).where(filter).run();
     if (!changes) throw new ProviderError("Connection not found.");
     tx.update(users).set({ selectedConnection: null })
       .where(and(eq(users.id, userId), eq(users.selectedConnection, id))).run();
+    return plan;
   }, { behavior: "immediate" });
+  return plan ? revokePlan(plan) : true;
 }
 
 export function disconnectConnection(userId: string, id: string) {
-  forget(userId, id, false);
+  return forget(userId, id, false);
 }
 
 export function removeConnection(userId: string, id: string) {
-  forget(userId, id, true);
+  return forget(userId, id, true);
 }
 
 export async function requestExternal<T>(
@@ -149,12 +167,21 @@ export async function requestExternal<T>(
       const row = connectionRow(userId, entry.id);
       if (!row.enabled || row.status !== "ready") continue;
       const model = selectModel(catalog(row), row.model);
-      const credential = readKey(row);
+      let credential = row.kind === "chatgpt" ? await accessFor(row, signal) : readKey(row);
+      const infer = () => validatedInference(
+        { owner: userId, kind: row.kind, credential, model, request, signal },
+        request.validate,
+      );
       try {
-        const { value, format } = await validatedInference(
-          { owner: userId, kind: row.kind, credential, model, request, signal },
-          request.validate,
-        );
+        const { value, format } = await infer().catch(async (error: unknown) => {
+          if (row.kind !== "chatgpt" || safeProviderError(error).reason !== "auth") throw error;
+          credential = await accessFor(row, signal, credential);
+          const current = connectionRow(userId, row.id);
+          if (!current.enabled || current.status !== "ready") {
+            throw new ProviderError("The connection was disabled.", "unavailable");
+          }
+          return infer();
+        });
         if (format !== model.format) {
           const updated = catalog(row).map((m) => m.id === model.id ? { ...m, format } : m);
           db.update(providerConnections).set({ models: JSON.stringify(updated) })
@@ -162,7 +189,7 @@ export async function requestExternal<T>(
         }
         return { value, ...(row.id !== primaryId && { switchedTo: row.name }) };
       } catch (error) {
-        if (safeProviderError(error).reason === "auth") {
+        if (row.kind !== "chatgpt" && safeProviderError(error).reason === "auth") {
           db.update(providerConnections).set({ enabled: false, status: "reconnect" })
             .where(and(connectionFilter(userId, row.id), eq(providerConnections.secret, row.secret))).run();
         }

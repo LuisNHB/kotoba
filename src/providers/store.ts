@@ -3,21 +3,23 @@ import { randomUUID } from "node:crypto";
 import { db } from "@/src/server/db";
 import { providerConnections } from "@/src/server/schema";
 import { seal, unseal } from "./crypto";
+import { supportedProviders } from "./plan-config";
 import {
-  apiKeyProviders,
   connectionNameLimit,
+  type ConnectionStatus,
   type ModelChoice,
+  type PlanSecret,
   ProviderError,
   type ProviderKind,
   type PublicConnection,
 } from "./types";
 
-type ConnectionRow = typeof providerConnections.$inferSelect;
+export type ConnectionRow = typeof providerConnections.$inferSelect;
 type ConnectionIdentity = Pick<ConnectionRow, "userId" | "id" | "kind">;
-const supportedKind = inArray(providerConnections.kind, apiKeyProviders);
+const supportedKind = () => inArray(providerConnections.kind, supportedProviders());
 
 export function connectionFilter(userId: string, id: string) {
-  return and(eq(providerConnections.userId, userId), eq(providerConnections.id, id), supportedKind);
+  return and(eq(providerConnections.userId, userId), eq(providerConnections.id, id), supportedKind());
 }
 
 export function connectionRow(userId: string, id: string) {
@@ -30,13 +32,13 @@ export function retiredConnection(userId: string, id: string) {
   return db.select({ id: providerConnections.id }).from(providerConnections).where(and(
     eq(providerConnections.userId, userId),
     eq(providerConnections.id, id),
-    notInArray(providerConnections.kind, [...apiKeyProviders]),
+    notInArray(providerConnections.kind, supportedProviders()),
   )).get();
 }
 
 export function connectionRows(userId: string) {
   return db.select().from(providerConnections)
-    .where(and(eq(providerConnections.userId, userId), supportedKind))
+    .where(and(eq(providerConnections.userId, userId), supportedKind()))
     .orderBy(asc(providerConnections.position), asc(providerConnections.id)).all();
 }
 
@@ -53,7 +55,7 @@ function publicConnection(row: ConnectionRow): PublicConnection {
     models: catalog(row).map(({ id, label }) => ({ id, label })),
     enabled: row.enabled,
     status: row.status,
-    maskedSecret: row.status === "ready" ? "••••••••" : "",
+    maskedSecret: row.kind !== "chatgpt" && row.status === "ready" ? "••••••••" : "",
   };
 }
 
@@ -85,21 +87,36 @@ export function encryptKey(row: ConnectionIdentity, key: string) {
   return seal({ type: "key", key }, secretContext(row));
 }
 
+export function readPlan(row: ConnectionRow): PlanSecret {
+  if (row.kind !== "chatgpt" || !row.secret) throw new ProviderError("Reconnect your ChatGPT plan.", "auth");
+  const plan = unseal<PlanSecret>(row.secret, secretContext(row));
+  if (plan?.type !== "plan" || typeof plan.clientId !== "string" || typeof plan.subject !== "string") {
+    throw new ProviderError("Reconnect your ChatGPT plan.", "auth");
+  }
+  return plan;
+}
+
+export function encryptPlan(row: ConnectionIdentity, plan: PlanSecret) {
+  return seal(plan, secretContext(row));
+}
+
 export function insertConnection(
   userId: string,
   kind: ProviderKind,
   name: string,
   model: string,
   choices: ModelChoice[],
-  key: string,
+  credential: string | PlanSecret,
+  status: ConnectionStatus = "ready",
 ) {
   const id = randomUUID();
   const identity = { id, userId, kind };
-  const secret = encryptKey(identity, key);
+  const secret = typeof credential === "string" ? encryptKey(identity, credential) : encryptPlan(identity, credential);
   const position = db.select({ value: sql<number>`coalesce(max(${providerConnections.position}), -1) + 1` })
     .from(providerConnections).where(eq(providerConnections.userId, userId));
   const row = db.insert(providerConnections).values({
     ...identity, name, model, models: JSON.stringify(choices), secret, position: sql`(${position})`,
+    status, enabled: status === "ready",
   }).returning().get();
   return publicConnection(row);
 }

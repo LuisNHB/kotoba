@@ -30,6 +30,12 @@ export async function readBody(request: Request) {
     throw new AppError("The file contains invalid JSON.");
   }
 }
+export async function readForm(request: Request) {
+  insist(request.headers.get("content-type")?.split(";")[0] === "application/x-www-form-urlencoded",
+    "Submit the form again.", 415);
+  insist(Number(request.headers.get("content-length") || 0) <= 8 * 1024, "The form is too large.", 413);
+  return request.formData();
+}
 export function errorResponse(e: unknown) {
   const known = e instanceof AppError || e instanceof ContentError || e instanceof ZodError;
   const message =

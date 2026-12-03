@@ -5,7 +5,7 @@ import { db } from "./db";
 import { loginLimits, providerConnections, sessions, users } from "./schema";
 import { importDeck } from "./decks";
 import { starterDeck } from "../content";
-import { apiKeyProviders } from "../providers/types";
+import { supportedProviders } from "../providers/plan-config";
 import { insist } from "../shared/errors";
 import type { Settings } from "../shared/types";
 
@@ -95,7 +95,7 @@ export function changePreferences(
       eq(providerConnections.userId, uid),
       eq(providerConnections.enabled, true),
       eq(providerConnections.status, "ready"),
-      inArray(providerConnections.kind, apiKeyProviders),
+      inArray(providerConnections.kind, supportedProviders()),
       patch.selectedConnection ? eq(providerConnections.id, patch.selectedConnection) : undefined,
     )).get();
     insist(ready, patch.selectedConnection ? "Choose an enabled connection." : "Connect a provider first.");

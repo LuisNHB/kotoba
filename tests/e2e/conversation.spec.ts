@@ -7,7 +7,7 @@ test("typed conversations resume with their level and block replies until a corr
   await join(page);
   const card = page.locator(".feature + .conversation-feature");
   await expect(card.getByRole("heading", { name: "Conversation" })).toBeVisible();
-  await expect(card.getByRole("button", { name: "Speak" })).toBeDisabled();
+  await expect(card.getByRole("link", { name: "Speak" })).toHaveAttribute("href", "/conversation?mode=speak");
   await card.getByRole("link", { name: "Type", exact: true }).click();
   await expect(page.getByRole("button", { name: /Continue chat/ })).toBeDisabled();
   await page.getByRole("link", { name: "Connect AI" }).click();
@@ -96,4 +96,112 @@ test("typed conversations resume with their level and block replies until a corr
   } finally {
     await otherAccount.close();
   }
+});
+
+test("Speak records an editable transcript and streams a saved reply", async ({ page }) => {
+  await page.addInitScript(() => {
+    // Supply a local audio track while exercising Chromium's real MediaRecorder.
+    navigator.mediaDevices.getUserMedia = async () => {
+      const audio = new AudioContext();
+      const source = audio.createOscillator();
+      const output = audio.createMediaStreamDestination();
+      source.connect(output);
+      source.start();
+      const track = output.stream.getAudioTracks()[0];
+      const stop = track.stop.bind(track);
+      track.stop = () => { stop(); void audio.close(); };
+      await audio.resume();
+      return output.stream;
+    };
+  });
+  await join(page);
+  const card = page.locator(".conversation-feature");
+  await card.getByRole("link", { name: "Speak" }).click();
+  await expect(page.getByRole("heading", { name: "Speak", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Enable a Gemini API connection" }).click();
+  const connections = page.locator("#connections");
+  const add = connections.locator("form").filter({ has: page.getByRole("button", { name: "Verify and save" }) });
+  await add.getByLabel("Connection name").fill("Voice test text");
+  await add.getByLabel("API key").fill("fixture-metered-key");
+  await add.getByRole("button", { name: "Verify and save" }).click();
+  await expect(connections.getByText("Voice test text", { exact: true })).toBeVisible();
+  await add.getByLabel("Provider").selectOption("google");
+  await add.getByLabel("Connection name").fill("Gemini voice");
+  await add.getByLabel("API key").fill("fixture-gemini-key");
+  await add.getByRole("button", { name: "Verify and save" }).click();
+  await expect(connections.getByText("Gemini voice", { exact: true })).toBeVisible();
+
+  await page.goto("/conversation/new?mode=speak");
+  await page.getByLabel("Topic").fill("Ordering at a café");
+  await page.getByLabel("Difficulty").selectOption("N4");
+  await page.getByRole("radio", { name: "I start", exact: true }).check();
+  await page.getByRole("button", { name: "Start conversation" }).click();
+  await page.getByRole("button", { name: "Record", exact: true }).click();
+  await page.getByRole("button", { name: "Stop recording" }).click();
+  const draft = page.getByRole("textbox", { name: "Your message" });
+  await expect(draft).toHaveValue("お茶をお願いします。");
+  await draft.fill("温かいお茶をお願いします。");
+  const audio = page.waitForResponse((response) =>
+    response.url().endsWith("/voice") && response.headers()["content-type"] === "application/octet-stream");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  expect((await (await audio).body()).byteLength).toBe(4800);
+  await expect(page.getByRole("log")).toContainText("温かいお茶をお願いします。");
+  await expect(page.getByRole("button", { name: "Play reply" })).toBeVisible();
+
+  const playbackRequests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/voice")) playbackRequests.push(request.url());
+  });
+  await draft.fill("京都のお茶もお願いします。");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Play reply" })).toHaveCount(2);
+  expect(playbackRequests).toHaveLength(1);
+
+  await draft.fill("もう一杯お願いします。");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByText(/^Gemini reply audio reached its usage limit.*Try again after/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Record", exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "Play reply" }).last().click();
+  expect(playbackRequests).toHaveLength(2);
+  await page.getByRole("button", { name: "Play reply" }).first().click();
+  await expect(page.getByText(/^Gemini reply audio reached its usage limit/)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Play reply" })).toHaveCount(3);
+  expect(playbackRequests).toHaveLength(2);
+
+  const saved = page.url();
+  await page.getByRole("link", { name: "All conversations" }).click();
+  await expect(page.getByRole("link", { name: /Continue chat/ })).toHaveAttribute("href", new URL(saved).pathname);
+  await page.goto("/conversation");
+  await expect(page.getByRole("button", { name: /Continue chat/ })).toBeDisabled();
+});
+
+test("Speak saves OpenAI for reply audio and uses the OpenAI API-key connection", async ({ page }) => {
+  await join(page);
+  await page.goto("/conversation/new?mode=speak");
+  await page.getByLabel("Voice provider").selectOption("openai");
+  await expect(page.getByRole("button", { name: "Start conversation" })).toBeDisabled();
+  await page.getByRole("link", { name: "Add or enable an OpenAI API key" }).click();
+  const connections = page.locator("#connections");
+  const add = connections.locator("form").filter({ has: page.getByRole("button", { name: "Verify and save" }) });
+  await add.getByLabel("Connection name").fill("OpenAI voice");
+  await add.getByLabel("API key").fill("fixture-metered-key");
+  await add.getByRole("button", { name: "Verify and save" }).click();
+  await expect(connections.getByText("OpenAI voice", { exact: true })).toBeVisible();
+  await page.goto("/conversation/new?mode=speak");
+  await page.getByLabel("Voice provider").selectOption("openai");
+  await page.getByLabel("Topic").fill("京都の雨");
+  await page.getByRole("radio", { name: "I start", exact: true }).check();
+  await page.getByRole("button", { name: "Start conversation" }).click();
+  await expect(page.getByRole("link", { name: "Enable a Gemini API connection" })).toBeVisible();
+  const message = page.getByRole("textbox", { name: "Your message" });
+  await message.fill("京都は雨です。");
+  const speechResponse = () => page.waitForResponse((response) =>
+    response.url().endsWith("/voice") && response.headers()["content-type"] === "application/octet-stream");
+  const first = speechResponse();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  expect((await (await first).body()).byteLength).toBe(9600);
+  await page.reload();
+  const replay = speechResponse();
+  await page.getByRole("button", { name: "Play reply" }).click();
+  expect((await (await replay).body()).byteLength).toBe(9600);
 });

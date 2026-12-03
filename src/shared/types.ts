@@ -37,8 +37,15 @@ export type Result = { grade: Grade; switchedTo?: string; mode?: Mode };
 
 export const conversationStarters = ["ai", "you"] as const;
 export type ConversationStarter = typeof conversationStarters[number];
+export const conversationModes = ["type", "speak"] as const;
+export type ConversationMode = typeof conversationModes[number];
+export const speechProviders = ["google", "openai"] as const;
+export type SpeechProvider = typeof speechProviders[number];
 export const conversationTopicLimit = 400;
 export const conversationMessageLimit = 2000;
+export const conversationAudioLimit = 2 * 1024 * 1024;
+export const conversationRecordingMs = 30_000;
+export const conversationAudioRate = 24_000;
 export type ConversationSummary = { id: string; topic: string; difficulty: Difficulty };
 export type ConversationTurn = {
   id: string;
@@ -48,6 +55,8 @@ export type ConversationTurn = {
   feedback: Feedback[];
 };
 export type ConversationView = ConversationSummary & {
+  mode: ConversationMode;
+  speechProvider: SpeechProvider;
   starter: ConversationStarter;
   revision: number;
   turns: ConversationTurn[];

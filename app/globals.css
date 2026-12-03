@@ -1740,6 +1740,25 @@ body:has(.chat-workspace) > main {
 .chat-composer > * + * {
   margin-top: 0;
 }
+.chat-composer[data-voice] {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.chat-message-header {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.chat-play.iconbtn {
+  width: 32px;
+  height: 32px;
+  margin: -5px 0;
+}
+.chat-play svg {
+  width: 16px;
+  height: 16px;
+}
 .chat-composer textarea {
   min-height: 44px;
   max-height: min(25dvh, 156px);
@@ -1785,5 +1804,12 @@ body:has(.chat-workspace) > main {
   }
   .chat-composer .btn {
     padding-inline: 12px;
+  }
+  .chat-composer[data-voice] textarea {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .chat-composer[data-voice] button[type="submit"] {
+    grid-column: -2;
   }
 }

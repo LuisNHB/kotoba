@@ -12,7 +12,7 @@ import { errorResponse, providerCall, readBody } from "@/src/server/http";
 import { AppError, insist } from "@/src/shared/errors";
 import { deckDifficulties } from "@/src/content";
 import { generateBatch, batchSize } from "@/src/shared/generation";
-import { conversationMessageLimit, conversationStarters, conversationTopicLimit } from "@/src/shared/types";
+import { conversationMessageLimit, conversationModes, conversationStarters, conversationTopicLimit, speechProviders } from "@/src/shared/types";
 import * as provider from "@/src/providers";
 import { apiKeyProviders, connectionNameLimit } from "@/src/providers/types";
 
@@ -106,6 +106,8 @@ async function dispatch(request: Request) {
         topic: z.string().trim().min(1).max(conversationTopicLimit),
         difficulty: level,
         starter: z.enum(conversationStarters),
+        mode: z.enum(conversationModes).default("type"),
+        speechProvider: z.enum(speechProviders).optional(),
       }).parse(data));
     case "conversation.turn":
       return submitConversationTurn(uid, z.object({

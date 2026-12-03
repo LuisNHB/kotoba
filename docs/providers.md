@@ -8,6 +8,8 @@ Set `KOTOBA_ENCRYPTION_KEY` to a base64-encoded 32-byte key in the Node host env
 
 OpenAI, Claude (Anthropic), and Gemini API keys work for grading, deck generation, and conversation. Kotoba loads the provider’s model catalog and verifies the selected model. Deck generation, translation review, and conversation use the model saved on the preferred grading connection, or on the first enabled connection when no preference is set. This also applies when sentence grading is set to No AI.
 
+Speak uses Gemini 3.5 Transcribe on the first enabled Gemini API connection for recordings. Choose Gemini 3.8 Flash-Lite TTS or OpenAI GPT-Realtime-2.1 mini for reply audio when starting a conversation. OpenAI voice uses the first enabled OpenAI API-key connection. The configured conversation model writes replies and corrections. Kotoba saves the submitted text and replies in conversation history.
+
 ## Sign in with ChatGPT on local Kotoba
 
 Eligible ChatGPT plans can cover grading and deck generation through OpenAI’s sign-in flow. The connection uses the allowance or credits you authorize in ChatGPT. An API key is unnecessary for this connection. [OpenAI’s guide for local apps](https://developers.openai.com/siwc/token-sharing-open-source)

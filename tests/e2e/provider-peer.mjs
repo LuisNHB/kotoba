@@ -6,6 +6,47 @@ const deckModel = "gpt-4.1";
 const deck = { ...starter, name: "Grading model fixture", cards: starter.cards.slice(0, 1) };
 const keys = ["Bearer fixture-primary-key", "Bearer fixture-metered-key"];
 const request = globalThis.fetch.bind(globalThis);
+
+class FixtureOpenAIRealtimeSocket extends EventTarget {
+  constructor(options) {
+    super();
+    const headers = new Headers(options.headers);
+    queueMicrotask(() => this.emit(
+      headers.get("Authorization") === keys[1] && headers.has("OpenAI-Safety-Identifier")
+        ? { type: "session.created" }
+        : { type: "error", error: { code: "invalid_api_key" } },
+    ));
+  }
+  emit(event) {
+    this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(event) }));
+  }
+  send(body) {
+    const { type, response } = JSON.parse(body);
+    queueMicrotask(() => {
+      if (type !== "response.create" || response.conversation !== "none" ||
+          response.output_modalities?.[0] !== "audio" || response.audio?.output?.voice !== "marin" ||
+          !response.input?.[0]?.content?.[0]?.text?.includes("京都")) {
+        this.emit({ type: "error", error: { code: "invalid_request" } });
+        return;
+      }
+      this.emit({ type: "response.output_audio.delta", delta: Buffer.alloc(9600).toString("base64") });
+      this.emit({ type: "response.done", response: { status: "completed" } });
+    });
+  }
+  close() {
+    this.dispatchEvent(new Event("close"));
+  }
+}
+
+globalThis.WebSocket = new Proxy(globalThis.WebSocket, {
+  construct(Socket, args) {
+    if (args[0] === "wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini") {
+      return new FixtureOpenAIRealtimeSocket(args[1]);
+    }
+    return Reflect.construct(Socket, args);
+  },
+});
+
 const earlier = {
   verdict: "retry",
   feedback: [
@@ -34,6 +75,36 @@ const badAnchor = {
 };
 globalThis.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input));
+  if (url.origin === "https://generativelanguage.googleapis.com") {
+    if (new Headers(init?.headers).get("x-goog-api-key") !== "fixture-gemini-key") {
+      return Response.json({}, { status: 401 });
+    }
+    if (url.pathname === "/v1beta/models") {
+      return Response.json({ models: [{ name: "models/gemini-fixture", supportedGenerationMethods: ["generateContent"] }] });
+    }
+    if (url.pathname.endsWith("/gemini-fixture:generateContent")) {
+      return Response.json({ candidates: [{ content: { role: "model", parts: [{ text: '{"ready":true}' }] }, finishReason: "STOP" }] });
+    }
+    if (url.pathname !== "/v1beta/interactions") return new Response(null, { status: 404 });
+    const body = JSON.parse(String(init?.body));
+    if (body.model === "gemini-3.5-transcribe" && body.input[0].mime_type === "audio/webm" &&
+        body.input[0].data && body.store === false && body.generation_config.transcription_config.mode.type === "verbatim") {
+      return Response.json({
+        status: "completed", steps: [{ type: "model_output", content: [{ type: "text", text: "お茶をお願いします。" }] }],
+      });
+    }
+    if (body.model === "gemini-3.8-flash-lite-tts" && body.stream && body.store === false) {
+      if (body.input[0].content[0].text === "はい、もう一杯ですね。") {
+        return Response.json({}, { status: 429, headers: { "Retry-After": "3600" } });
+      }
+      if (!body.input[0].content[0].text.includes("京都")) return new Response(null, { status: 400 });
+      const event = { event_type: "step.delta", delta: { type: "audio", data: Buffer.alloc(4800).toString("base64") } };
+      return new Response(`data: ${JSON.stringify(event)}\n\ndata: [DONE]\n\n`, {
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    }
+    return Response.json({}, { status: 400 });
+  }
   if (url.origin !== "https://api.openai.com") return request(input, init);
   const key = new Headers(init?.headers).get("authorization");
   if (!keys.includes(key))
@@ -72,6 +143,8 @@ globalThis.fetch = async (input, init) => {
         return Response.json({ error: { message: "Expected the accepted opening as context." } }, { status: 403 });
       }
       value = { reply: "そうですか。朝はお茶も飲みますか。", feedback: [] };
+    } else if (message === "もう一杯お願いします。") {
+      value = { reply: "はい、もう一杯ですね。", feedback: [] };
     } else {
       value = { reply: "しとしと降る雨も、京都の街並みにはよく似合いますね。", feedback: [] };
     }

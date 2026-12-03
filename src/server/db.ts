@@ -12,7 +12,16 @@ function connect() {
     sql.pragma("busy_timeout = 5000");
     sql.pragma("journal_mode = WAL");
     sql.pragma("foreign_keys = ON");
-    sql.transaction(() => sql.exec(initialSchema)).immediate();
+    sql.transaction(() => {
+      sql.exec(initialSchema);
+      const columns = sql.prepare<[], { name: string }>("PRAGMA table_info(conversations)").all();
+      if (!columns.some((column) => column.name === "mode")) {
+        sql.exec("ALTER TABLE conversations ADD COLUMN mode TEXT NOT NULL DEFAULT 'type' CHECK(mode IN ('type','speak'))");
+      }
+      if (!columns.some((column) => column.name === "speech_provider")) {
+        sql.exec("ALTER TABLE conversations ADD COLUMN speech_provider TEXT NOT NULL DEFAULT 'google' CHECK(speech_provider IN ('google','openai'))");
+      }
+    }).immediate();
     return sql;
   } catch (error) {
     sql.close();

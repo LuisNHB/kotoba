@@ -1,7 +1,7 @@
 import { sqliteTable, text, integer, primaryKey } from "drizzle-orm/sqlite-core";
 import type { Answer, Difficulty, Feedback, Mode } from "../content";
 import type { ConnectionStatus, ProviderKind } from "../providers/types";
-import type { ConversationStarter } from "../shared/types";
+import type { ConversationMode, ConversationStarter, SpeechProvider } from "../shared/types";
 
 export const users = sqliteTable("users", {
   id: text().primaryKey(),
@@ -102,6 +102,8 @@ export const conversations = sqliteTable("conversations", {
   topic: text().notNull(),
   difficulty: text().$type<Difficulty>().notNull(),
   starter: text().$type<ConversationStarter>().notNull(),
+  mode: text().$type<ConversationMode>().notNull().default("type"),
+  speechProvider: text("speech_provider").$type<SpeechProvider>().notNull().default("google"),
   revision: integer().notNull().default(0),
   updatedAt: integer("updated_at").notNull(),
 });

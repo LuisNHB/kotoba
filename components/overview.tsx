@@ -119,9 +119,9 @@ export function ConversationFeature() {
           <Link className="btn primary" href="/conversation">
             <Keyboard aria-hidden="true" /> Type
           </Link>
-          <button type="button" className="btn secondary" title="Voice practice is coming later" disabled>
+          <Link className="btn primary" href="/conversation?mode=speak">
             <Mic aria-hidden="true" /> Speak
-          </button>
+          </Link>
         </div>
       </div>
     </section>

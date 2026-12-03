@@ -3,7 +3,7 @@ import { conversationRequest } from "../content/conversation";
 import type { Difficulty } from "../content";
 import { listConnections, requestExternal } from "../providers";
 import { insist } from "../shared/errors";
-import type { ConversationResponse, ConversationStarter, ConversationTurn, ConversationView } from "../shared/types";
+import type { ConversationMode, ConversationResponse, ConversationStarter, ConversationTurn, ConversationView, SpeechProvider } from "../shared/types";
 import { db } from "./db";
 import { providerCall } from "./http";
 import { conversations, conversationTurns } from "./schema";
@@ -17,15 +17,17 @@ const turns = {
   feedback: conversationTurns.feedback,
 };
 type Database = Pick<typeof db, "select">;
-type Setup = { id: string; topic: string; difficulty: Difficulty; starter: ConversationStarter };
+type Setup = {
+  id: string; topic: string; difficulty: Difficulty; starter: ConversationStarter; mode: ConversationMode; speechProvider?: SpeechProvider;
+};
 type Submission = { conversationId: string; id: string; revision: number; message: string | null };
 
 function owned(uid: string, id: string) {
   return and(eq(conversations.userId, uid), eq(conversations.id, id));
 }
 
-export function listConversations(uid: string) {
-  return db.select(summary).from(conversations).where(eq(conversations.userId, uid))
+export function listConversations(uid: string, mode: ConversationMode) {
+  return db.select(summary).from(conversations).where(and(eq(conversations.userId, uid), eq(conversations.mode, mode)))
     .orderBy(desc(conversations.updatedAt), desc(conversations.id)).all();
 }
 
@@ -38,7 +40,8 @@ export function readConversation(uid: string, id: string): ConversationView | un
     const row = tx.select().from(conversations).where(owned(uid, id)).get();
     if (!row) return;
     return {
-      id: row.id, topic: row.topic, difficulty: row.difficulty, starter: row.starter, revision: row.revision,
+      id: row.id, topic: row.topic, difficulty: row.difficulty, starter: row.starter, mode: row.mode,
+      speechProvider: row.speechProvider, revision: row.revision,
       turns: tx.select(turns).from(conversationTurns).where(and(
         eq(conversationTurns.conversationId, id),
         or(isNotNull(conversationTurns.reply), eq(conversationTurns.position, row.revision)),
@@ -47,11 +50,28 @@ export function readConversation(uid: string, id: string): ConversationView | un
   });
 }
 
+export function requireSpokenConversation(uid: string, id: string) {
+  const chat = db.select({ mode: conversations.mode, speechProvider: conversations.speechProvider })
+    .from(conversations).where(owned(uid, id)).get();
+  insist(chat?.mode === "speak", "Speaking conversation not found.", 404);
+  return chat.speechProvider;
+}
+
+export function readSpokenReply(conversationId: string, id: string) {
+  const turn = db.select({ reply: conversationTurns.reply }).from(conversationTurns).where(and(
+    eq(conversationTurns.conversationId, conversationId), eq(conversationTurns.id, id),
+  )).get();
+  insist(turn?.reply, "This reply is unavailable.", 404);
+  return turn.reply;
+}
+
 export function createConversation(uid: string, setup: Setup) {
+  const speechProvider = setup.mode === "speak" ? setup.speechProvider ?? "google" : "google";
   return db.transaction((tx) => {
-    tx.insert(conversations).values({ ...setup, userId: uid, updatedAt: Date.now() }).onConflictDoNothing().run();
+    tx.insert(conversations).values({ ...setup, speechProvider, userId: uid, updatedAt: Date.now() }).onConflictDoNothing().run();
     const row = tx.select().from(conversations).where(owned(uid, setup.id)).get();
-    insist(row && row.topic === setup.topic && row.difficulty === setup.difficulty && row.starter === setup.starter,
+    insist(row && row.topic === setup.topic && row.difficulty === setup.difficulty &&
+      row.starter === setup.starter && row.mode === setup.mode && row.speechProvider === speechProvider,
       "This conversation could not be created. Try again.", 409);
     return { id: row.id };
   }, { behavior: "immediate" });

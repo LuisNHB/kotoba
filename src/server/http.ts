@@ -8,8 +8,15 @@ export async function readBody(request: Request) {
     "Send a JSON object.",
     415,
   );
-  const limit = 2 * 1024 * 1024;
-  insist(Number(request.headers.get("content-length") || 0) <= limit, "This file is larger than 2 MiB.", 413);
+  const body = await readBytes(request, 2 * 1024 * 1024, "This file is larger than 2 MiB.");
+  try {
+    return JSON.parse(body.toString("utf8")) as unknown;
+  } catch {
+    throw new AppError("The file contains invalid JSON.");
+  }
+}
+export async function readBytes(request: Request, limit: number, tooLarge: string) {
+  insist(Number(request.headers.get("content-length") || 0) <= limit, tooLarge, 413);
   const reader = request.body?.getReader();
   insist(reader, "Request data is missing.");
   const chunks: Uint8Array[] = [];
@@ -20,15 +27,11 @@ export async function readBody(request: Request) {
     size += value.length;
     if (size > limit) {
       await reader.cancel();
-      throw new AppError("This file is larger than 2 MiB.", 413);
+      throw new AppError(tooLarge, 413);
     }
     chunks.push(value);
   }
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
-  } catch {
-    throw new AppError("The file contains invalid JSON.");
-  }
+  return Buffer.concat(chunks);
 }
 export async function readForm(request: Request) {
   insist(request.headers.get("content-type")?.split(";")[0] === "application/x-www-form-urlencoded",
